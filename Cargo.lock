@@ -4,11 +4,11 @@ version = 4
 
 [[package]]
 name = "gc-mail"
-version = "0.1.0-dev.1"
+version = "0.1.0-dev.2"
 dependencies = [
  "gc-mail-core",
 ]
 
 [[package]]
 name = "gc-mail-core"
-version = "0.1.0-dev.1"
+version = "0.1.0-dev.2"
