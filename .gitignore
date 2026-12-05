@@ -1,0 +1,7 @@
+/target/
+*.swp
+.env
+.env.*
+*.eml
+*.mbox
+*.gcmail
