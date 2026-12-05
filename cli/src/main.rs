@@ -58,7 +58,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("doctor") => {
-            println!("mail-core: fixture only\nnetwork: not implemented\nstorage: in-memory only\nsend: state model only\nprovider credentials: not accepted");
+            println!("mail-core: fixture only\nnetwork: not implemented\nstorage: CLI in-memory only; Unix synthetic journal library available\nsend: state model only\nprovider credentials: not accepted");
             ExitCode::SUCCESS
         }
         Some("fixture") => match fixture() {

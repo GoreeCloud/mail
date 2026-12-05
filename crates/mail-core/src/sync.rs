@@ -39,7 +39,7 @@ struct AccountState {
     messages: BTreeMap<MessageId, Message>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Store {
     accounts: BTreeMap<AccountId, AccountState>,
 }

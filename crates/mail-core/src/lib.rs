@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Dependency-free synthetic mail domain foundation. No network, disk or message bodies.
+//! Dependency-free synthetic mail domain foundation. No network or message bodies. Unix fixture journal only.
+#[cfg(unix)]
+pub mod journal;
 pub mod send;
 pub mod sync;
 
