@@ -1,0 +1,13 @@
+[workspace]
+members = ["crates/mail-core", "cli"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0-dev.1"
+edition = "2021"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/GoreeCloud/mail"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
