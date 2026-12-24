@@ -2,7 +2,7 @@
 
 The part of Mail that every app shares. It finds a sign-in code in a message and decides whether its sender is proven. It is written in [Codi](https://github.com/GoreeCloud/codi), so Linux, the web and Android can use one source. It has no access to files, the network or the clock.
 
-> **Development.** No app uses it yet, and it does not meet its goal for finding codes yet. See the results below.
+> **Development.** No app uses it yet, and it narrowly misses its goal for finding codes. See the results below.
 
 ## Try it
 
@@ -10,6 +10,7 @@ You need the Codi compiler, clang with `wasm-ld`, Node and Python 3.
 
 ```sh
 CODI=/path/to/codi python3 tests/engine.py
+tests/fetch-others.sh /tmp/others && CODI=/path/to/codi python3 tests/engine.py --others /tmp/others
 ```
 
 ## What an app gets
@@ -34,6 +35,14 @@ CODI=/path/to/codi python3 tests/engine.py
 - Results inside comments or quotes are ignored. A message with two senders, or with a shown name that claims another domain, fails.
 - A code that names its site, as in `@shop.example #482913`, is held back when the sender is somebody else.
 
+## How a code is found
+
+Every number that looks like a code gets points for what stands around it. When two are nearly equal, there is no answer.
+
+- **Clear names,** such as “verification code”, count wherever they are.
+- **The bare word** for a code, known in about 70 languages, counts only when the layout agrees: the number stands alone on the line below it, or right behind it in a message about signing in. The same number in the subject and alone in the text helps too.
+- **Other kinds of code** take points away: orders, parcels, discounts, bookings, doors, classes and more.
+
 ## How a code is copied
 
 As the message shows it. A dash stays, because a site may ask for it. A space goes, and so does `G-`.
@@ -51,28 +60,47 @@ The founder let his own mailbox be used. 29 messages were tested: 18 with a code
 
 **The first try is the fair result.** It did not reach either goal below. The faults were a dash that was dropped, a sender that Gmail had proven through its parent domain, and a code in capital and small letters. The second column only shows that these are fixed: the rules have now seen these messages. They are few, all in English, and from one mailbox.
 
+## Results with messages by others, December 24, 2026
+
+Six open-source sign-in projects publish the texts of their emails, translated by many people. The engine reads them with made-up codes in the format that each project uses. The rules were improved with two of the projects. The other four were only measured: before the change, and once after the rules were frozen.
+
+| Texts | Messages | Language versions, at most | Codes found before | Codes found after | Stamps that were right |
+| --- | --- | --- | --- | --- | --- |
+| Keycloak, Hanko: seen | 370 | 40 | 43.0% | 98.8% | 170 of 170 |
+| **Zitadel, Appwrite, Firefox accounts, Ory Kratos: unseen** | 1,662 | 81 | 52.8% | **93.2%** (758 of 813) | **758 of 758** |
+
+- **At least 98% of stamps right: met.** The 849 unseen messages without a code stayed silent too.
+- **At least 95% of codes found: not met, by 1.8 points.** Most of what is missing is in one project, where 89 of 132 codes were found.
+- About half of the Firefox messages also show the code in the subject, which is easier.
+
+`tests/fetch-others.sh` downloads the texts at fixed revisions. They keep their own licenses and are not copied here. **Never look at a single miss in the unseen projects and then change a rule.** Once that happens they count as seen, and new ones are needed.
+
 ## Results with made-up mail, December 24, 2026
 
-The same person wrote the rules and these messages, so they say less than real mail.
+The same person wrote the rules and these messages, so they say less than the others.
 
 | Set | Messages | First try: stamps that were right | First try: codes found | Now |
 | --- | --- | --- | --- | --- |
 | Known, written with the rules | 640 (558 at first) | 306 of 306 | 98.7% | All right, all found |
 | Second | 360 | 144 of 152 (94.7%) | 72.0% | All right, all found |
 | Third | 376 | 204 of 204 | 94.4% | All right, all found |
-| **Final, rules not changed for it** | 224 | **92 of 92** | **71.9%** | The same |
+| Fourth, no longer unseen | 224 | 92 of 92 | 71.9% | All right, 93.0% found |
+| Traps: numbers below another kind of code | 192 | 12 wrong | | None wrong |
 
-- **At least 98% of stamps right: met** in the final set.
-- **At least 95% of codes found: not met** on wording it has not seen. It fails by staying silent, never by a wrong stamp.
-- No code was offered in 1,120 messages from 28 kinds of failed sender.
-- Linux and WebAssembly gave the same answers for every message.
-- Most messages take well under a millisecond. One of 3 MB took 81 ms, because only the first 20,000 bytes are read.
+No code was offered in 1,120 messages from 28 kinds of failed sender.
 
-The final set must keep giving no wrong stamp. Its share of found codes is printed on every run and does not stop the build, so the gap stays visible.
+## Platforms
+
+| Platform | Result |
+| --- | --- |
+| Linux | 100% of the numbers above. The slowest message took under 3 ms, and one of 3 MB about 150 ms, because only the first 20,000 bytes are read |
+| Web | The same answer as Linux for every message |
+| Android | The same answer as Linux for 3,873 messages, those by others included, through the Kotlin interface and also from four threads. On a phone with Android 17, half took under 0.6 ms, 99 of 100 under 4.5 ms and the slowest 8 ms |
+
+The Android test runs by hand with `tests/android.py`, because GitHub has no phone. It installs nothing.
 
 ## Limits
 
-- Android is not tested yet.
 - A message that never uses a word for “code” gives no stamp.
 - Only the digits 0 to 9 are read, not Arabic or full-width ones.
 - Lower-case codes without digits are not found. Codes that mix capital and small letters are found only with a digit and on a line of their own.
@@ -81,6 +109,6 @@ The final set must keep giving no wrong stamp. Its share of found codes is print
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T23:16:31+00:00 |
+| Last edited | 2026-12-24T23:48:15+00:00 |

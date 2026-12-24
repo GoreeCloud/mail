@@ -4,6 +4,7 @@
 
 **2026-12-24**
 
+- Code engine: the layout of a message now counts, and the word for a code is known in about 70 languages. On unseen messages by other projects it finds 93.2% of codes instead of 52.8%, with every stamp right. First run on Android, with the same answers as Linux.
 - Code engine tested with anonymous copies of real mail. Fixed: dashes in codes are kept, a sender that DMARC proves through its parent domain is accepted, and codes in capital and small letters are found.
 - Code engine added: finds sign-in codes, proves senders and holds codes back. Development only, see [Code engine](CODE-ENGINE.md).
 - The look of the first screens, all four icon versions and Gmail as the first provider were approved.
@@ -15,6 +16,6 @@
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T23:13:49+00:00 |
+| Last edited | 2026-12-24T23:48:15+00:00 |
