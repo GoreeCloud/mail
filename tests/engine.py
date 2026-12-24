@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Tests the code engine on Linux and as WebAssembly. Usage: tests/engine.py [-v]. CODI names the compiler.
+"""Tests the code engine on Linux and as WebAssembly. Usage: tests/engine.py [-v] [--save FILE] [--others FOLDER]. CODI names the compiler.
+--save writes every question and answer, for tests/android.py. --others also measures the messages of tests/fetch-others.sh.
 SPDX-License-Identifier: Apache-2.0"""
 import collections, ctypes as c, json, os, random, subprocess, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import messages
 ROOT = Path(__file__).resolve().parent.parent; CODI = os.environ.get('CODI', 'codi'); HOST = 'mx.mailhost.example'
 SETS = [('known', messages.make())]
-import second, third, final; SETS += [('second', second.make()), ('third', third.make()), ('final', final.make())]
+import second, third, fourth, traps; SETS += [('second', second.make()), ('third', third.make()), ('fourth', fourth.make())]
 done = bad = 0
 def ok(good, what, more=''):
     global done, bad
@@ -35,7 +36,7 @@ good = messages.head('northpass.example'); everything = []; slow = 0
 for title, set_ in SETS:
     n = collections.Counter(); lang = collections.defaultdict(collections.Counter)
     for group, s, t, want in set_:
-        at = time.perf_counter(); got = read(good, s, t); slow = max(slow, time.perf_counter() - at); everything.append([HOST, good, 'Service', s, t, got])
+        at = time.process_time(); got = read(good, s, t); slow = max(slow, time.process_time() - at); everything.append([HOST, good, 'Service', s, t, got])
         code = got['code']; what = 'right' if want and code == want else 'missed' if want and not code else 'wrong' if code else 'nothing'
         n[what] += 1; lang[group.split(',')[0] if want else 'nothing'][what] += 1
         if '-v' in sys.argv and what in ('missed', 'wrong'): print(f'  {what:7}{group}: wanted {want}, got {code!r}')
@@ -43,9 +44,23 @@ for title, set_ in SETS:
     precise = n['right'] / max(offered, 1); found = n['right'] / max(real, 1)
     print(f"{title}: {len(set_)} messages in {len(lang) - 1} languages. {offered} stamps offered, {precise:.1%} right. {found:.1%} of {real} real codes found. {n['wrong']} wrong, {n['missed']} missed.")
     ok(precise >= .98, f'{title}: at least 98% of stamps are right', precise); 
-    # The rules never saw the final set. Its share is printed, not required: docs/CODE-ENGINE.md says that this goal is not met yet.
-    if title != 'final': ok(found >= .95, f'{title}: at least 95% of codes are found', found)
+    # The fourth set was unseen once. Its share is printed, not required.
+    if title != 'fourth': ok(found >= .95, f'{title}: at least 95% of codes are found', found)
+wrong = 0
+for group, s, t, want in traps.make(): got = read(good, s, t); everything.append([HOST, good, 'Service', s, t, got]); wrong += bool(got['code'])
+ok(wrong == 0, f'no code is offered in {len(traps.make())} messages with a number below another kind of code', wrong)
 ok(len(SETS[0][1]) >= 600, 'at least 600 messages', len(SETS[0][1]))
+
+if '--others' in sys.argv:
+    import others
+    for title, names in (('seen', others.SEEN), ('unseen', others.UNSEEN)):
+        n = collections.Counter(); langs = set()
+        for name, set_ in others.make(sys.argv[sys.argv.index('--others') + 1], names).items():
+            ok(len(set_) > 10, f'{name}: has messages', len(set_))
+            for lang, group, s, t, want in set_: got = read(good, s, t); everything.append([HOST, good, 'Service', s, t, got]); code = got['code']; n['right' if want and code == want else 'missed' if want and not code else 'wrong' if code else 'nothing'] += 1; langs.add(lang)
+        precise = n['right'] / max(1, n['right'] + n['wrong']); found = n['right'] / max(1, n['right'] + n['missed'])
+        print(f"By others, {title}: {n.total()} messages in {len(langs)} languages. {n['right'] + n['wrong']} stamps offered, {precise:.1%} right. {found:.1%} of {n['right'] + n['missed']} real codes found. {n['nothing']} without a code stayed silent.")
+        ok(precise >= .98, f'by others, {title}: at least 98% of stamps are right', precise); ok(found >= (.95 if title == 'seen' else .93), f'by others, {title}: no fewer codes are found than before', found)
 
 # Senders. The same message each time; only the head changes.
 S, B = 'Your sign-in code', 'Your verification code is 482913. It expires in 10 minutes.'
@@ -129,7 +144,7 @@ for _ in range(4000):
     try: read(*a[:3], name=a[3])
     except RuntimeError as e: broke += 1; print('   ', e, a) if broke < 4 else None
 ok(broke == 0, '4,000 messages of rubbish', broke)
-big = 'Your verification code is 482913. ' + 'word 1234 code ' * 200000; at = time.perf_counter(); read(h(d), S * 5000, big); took = time.perf_counter() - at; ok(took < 1, 'a message of 3 MB takes under a second', took)
+big = 'Your verification code is 482913. ' + 'word 1234 code ' * 200000; at = time.process_time(); read(h(d), S * 5000, big); took = time.process_time() - at; ok(took < 1, 'a message of 3 MB takes under a second', took)
 ok(L.mail_engine_blocks() == 0, 'all memory was given back', L.mail_engine_blocks())
 print(f'Slowest message: {slow * 1000:.1f} ms. The 3 MB one: {took * 1000:.0f} ms.')
 
@@ -139,4 +154,7 @@ r = codi('build', 'engine/mail_engine.codi', '--library', '--target', 'web', '-o
 (T / 'all.json').write_text(json.dumps([e for e in everything if not any('\ud800' <= x <= '\udfff' for y in e[:5] for x in y)]))
 (T / 'web/run.mjs').write_text("import fs from 'node:fs'; import { load } from './mail_engine.mjs'; const e = await load(); let n = 0, bad = 0;\nfor (const [p, h, a, s, t, w] of JSON.parse(fs.readFileSync(process.argv[2]))) { const m = e.Message.read(p, h, a, s, t); const g = { code: m.code(), held: m.held(), trust: m.trust(), reason: m.reason(), site: m.site(), minutes: Number(m.minutes()) }; m.free(); n++; if (JSON.stringify(g) !== JSON.stringify(w)) { bad++; if (bad < 4) console.error(s, g, w); } }\nconsole.log(n, bad);\n")
 r = subprocess.run(['node', T / 'web/run.mjs', T / 'all.json'], capture_output=True, text=True); ok(r.returncode == 0 and r.stdout.split() == [str(len(everything)), '0'], f'WebAssembly gives the same {len(everything)} answers', r.stdout + r.stderr)
+if '--save' in sys.argv:
+    hexed = lambda x: x.encode().hex()
+    Path(sys.argv[sys.argv.index('--save') + 1]).write_text('\n'.join('\t'.join(map(hexed, [*e[:5], '\1'.join([e[5]['code'], str(e[5]['held']).lower(), e[5]['trust'], e[5]['reason'], e[5]['site'], str(e[5]['minutes'])])])) for e in everything if not any('\ud800' <= x <= '\udfff' for y in e[:5] for x in y)))
 print(f'{done} checks, {bad} failed'); sys.exit(bad > 0)

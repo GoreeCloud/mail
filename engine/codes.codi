@@ -34,22 +34,58 @@ fn letter_before(t: Text, i: Int) -> Bool {
 }
 fn spots(t: Text, phrase: Text) -> List[Int] {
     var out: List[Int] = []
-    let head = phrase.byte(0)
-    let tail = phrase.byte(phrase.len - 1)
     var i = letters.find(t, 0, phrase)
     while i >= 0 {
-        let cut = head < 224 and letters.letter(head) and letter_before(t, i) or phrase.len < 6 and letters.word(tail) and letters.word(letters.at(t, i + phrase.len))
-        if not cut { out.push(i) }
+        if not cut_at(t, i, phrase) { out.push(i) }
         i = letters.find(t, i + 1, phrase)
     }
     return out
 }
+fn cut_at(t: Text, i: Int, phrase: Text) -> Bool = phrase.byte(0) < 224 and letters.letter(phrase.byte(0)) and letter_before(t, i) or cut_after(t, i, phrase)
+fn cut_after(t: Text, i: Int, phrase: Text) -> Bool = phrase.len < 6 and letters.word(phrase.byte(phrase.len - 1)) and letters.word(letters.at(t, i + phrase.len))
 fn has_any(t: Text, list: Text) -> Bool {
-    for w in list.split("\n") { if spots(t, w).len > 0 { return true } }
+    for w in list.split("\n") {
+        var i = letters.find(t, 0, w)
+        while i >= 0 {
+            if not cut_at(t, i, w) { return true }
+            i = letters.find(t, i + 1, w)
+        }
+    }
+    return false
+}
+// The same, but the word may go on, as in `verif` for `verifizieren`.
+fn has_start(t: Text, list: Text) -> Bool {
+    for w in list.split("\n") {
+        var i = letters.find(t, 0, w)
+        while i >= 0 {
+            if w.byte(0) >= 224 or not letter_before(t, i) { return true }
+            i = letters.find(t, i + 1, w)
+        }
+    }
     return false
 }
 fn add_marks(t: Text, list: Text, points: Int, var out: List[Mark]) {
     for w in list.split("\n") { for i in spots(t, w) { out.push(Mark { from: i, to: i + w.len, points: points }) } }
+}
+// The same, but also inside a longer word.
+fn add_inside(t: Text, list: Text, var out: List[Mark]) {
+    for w in list.split("\n") {
+        var i = letters.find(t, 0, w)
+        while i >= 0 { out.push(Mark { from: i, to: i + w.len, points: 0 }); i = letters.find(t, i + 1, w) }
+    }
+}
+// Whether `code` may be a sign-in code here. `exit code` and `project code` are something else.
+fn plain_code(t: Text, m: Mark) -> Bool {
+    if letter_before(t, m.from) { return false }
+    if t.slice(m.from, m.to) != "code" { return true }
+    var b = m.from
+    while b > 0 and t.byte(b - 1) == 32 { b -= 1 }
+    var a = b
+    while a > 0 and (letters.word(t.byte(a - 1)) or t.byte(a - 1) >= 128) { a -= 1 }
+    if a == b { return true }
+    let word = t.slice(a, b)
+    for w in words.BEFORE_CODE.split("\n") { if w == word { return true } }
+    return false
 }
 // Names that stand on or right behind the name of something else, as in `discount code` or `booking confirmation code`, don't count.
 fn clear_of(marks: List[Mark], other: List[Mark]) -> List[Mark] {
@@ -228,7 +264,48 @@ fn alone(t: Text, c: Candidate) -> Bool {
 fn before_points(gap: Int) -> Int = if gap <= 30 { 5 } else if gap <= 44 { 4 } else if gap <= 140 { 3 } else if gap <= 420 { 2 } else { 0 }
 fn after_points(gap: Int) -> Int = if gap <= 26 { 5 } else if gap <= 90 { 3 } else if gap <= 240 { 1 } else { 0 }
 
-fn points(t: Text, c: Candidate, good: List[Mark], bare: List[Mark], other: List[Mark], subject: Int) -> Int {
+// Whether `b` stands on the line below `a`, with nothing but empty lines between.
+fn below(t: Text, a: Int, b: Int) -> Bool {
+    let between = t.slice(a, b)
+    let cut = between.find("\n")
+    return cut >= 0 and between.slice(cut, between.len).trim() == ""
+}
+// Whether the line above ends with a colon, as in `Type this in:`. Such a line introduces the number below it.
+fn introduced(t: Text, i: Int) -> Bool {
+    var k = i - 1
+    while k >= 0 and letters.space(t.byte(k)) { k -= 1 }
+    return letters.at(t, k) == 58 or letters.starts(t, k - 2, "：")
+}
+// What the message is about, as far as the bare word for a code needs to know.
+struct About { signing: Bool, things: Bool, lines: Int, subject: Int }
+
+// What the layout says about a number near the bare word for a code. It also tells where that word ends.
+fn layout(t: Text, c: Candidate, lone: Bool, bare: List[Mark], twice: Bool, about: About) -> Mark {
+    var best = Mark { from: -1, to: -1, points: 0 }
+    for m in bare {
+        // Too far away to belong together.
+        if m.from - c.to > 900 or c.from - m.to > 900 and not twice { continue }
+        var p = 0
+        if m.to <= c.from {
+            let gap = c.from - m.to
+            if lone and below(t, m.to, c.from) { p = if about.signing { 3 } else if not about.things and about.lines == 1 and c.bare.len >= 6 { 2 } else { 0 } }
+            if about.signing and gap <= 4 and plain_code(t, m) and not t.slice(m.to, c.from).contains("\n") { p = 5 }
+            if about.signing and lone and gap <= 240 and p < 2 { p = 2 }
+        } else if m.from >= c.to and about.signing {
+            let gap = m.from - c.to
+            if lone and gap <= 240 and introduced(t, c.from) { p = 2 }
+            // `482913 is the code for …`
+            if gap <= 60 and (c.from == 0 or letters.at(t, c.from - 1) == 10) and not t.slice(c.to, m.from).contains("\n") { p = 4 }
+        }
+        // The same number in the subject and alone in the text.
+        if twice and p < 3 and (about.signing or not about.things) { p = 3 }
+        if p > best.points or p == best.points and p > 0 and m.to <= c.from and m.to > best.to { best = Mark { from: m.from, to: if m.to <= c.from { m.to } else { best.to }, points: p } }
+    }
+    return best
+}
+
+fn points(t: Text, low: Text, c: Candidate, good: List[Mark], bare: List[Mark], other: List[Mark], twice: Bool, about: About) -> Int {
+    let subject = about.subject
     let lone = alone(t, c)
     var best = 0
     var gap = 100000
@@ -251,9 +328,11 @@ fn points(t: Text, c: Candidate, good: List[Mark], bare: List[Mark], other: List
             if same and m.from - c.to < gap { gap = m.from - c.to }
         }
     }
-    if lone and best < 2 {
-        for m in bare { if m.to <= c.from and c.from - m.to <= 240 or m.from >= c.to and m.from - c.to <= 240 { best = 2 } }
-    }
+    let l = layout(low, c, lone, bare, twice, about)
+    if l.points > best { best = l.points }
+    if l.points > 0 and l.to > last { last = l.to }
+    if l.to >= 0 and l.points > 0 and c.from - l.to < gap { gap = c.from - l.to }
+    if l.points == 4 and gap > 40 { gap = 40 }
     if best <= 0 { return 0 }
     for o in other {
         if o.to <= c.from and o.from >= last and c.from - o.to <= 44 {
@@ -283,6 +362,15 @@ fn points(t: Text, c: Candidate, good: List[Mark], bare: List[Mark], other: List
         return 0
     }
     return p
+}
+
+fn inside_any(t: Text, list: Text) -> Bool {
+    for w in list.split("\n") { if letters.find(t, 0, w) >= 0 { return true } }
+    return false
+}
+fn in_both(t: Text, value: Text, subject: Int) -> Bool {
+    let i = letters.find(t, 0, value)
+    return i >= 0 and i < subject and letters.find(t, subject, value) >= 0
 }
 
 // How long a code works
@@ -325,12 +413,21 @@ pub fn find(subject: Text, body: Text) -> Code? {
         Some(c) => { return Option.Some(Code { value: c.value, site: c.site, minutes: minutes(low, all) }) }
         None => {}
     }
+    // Most mail has no number that looks like a code, and is done here.
+    var list: List[Candidate] = []
+    for c in candidates(t, all) {
+        let n = c.bare.len
+        if n < 4 or n > 10 or not is_caps(c.kind) and not has_digit(c.bare) { continue }
+        if not is_something_else(t, low, c) { list.push(c) }
+    }
+    if list.len == 0 { return Option.None }
     var other: List[Mark] = []
     add_marks(low, words.OTHER, 0, var other)
     var good: List[Mark] = []
     add_marks(low, words.STRONG, 0, var good)
     var bare: List[Mark] = []
-    if has_any(low, words.SIGNING) {
+    let signing = has_start(low, words.SIGNING)
+    if signing {
         // A weaker name counts in full when the message also has a clear one.
         // In a sale, the same words ask for a discount code.
         let sale = has_any(low, words.SALE)
@@ -339,9 +436,10 @@ pub fn find(subject: Text, body: Text) -> Code? {
             add_marks(low, words.TYPE, 0, var good)
             add_marks(low, words.SOFT, weak, var good)
         }
-        add_marks(low, words.BARE, 0, var bare)
-        bare = clear_of(bare, other)
     }
+    add_inside(low, words.BARE, var bare)
+    add_marks(low, words.BARE_WORD, 0, var bare)
+    bare = clear_of(bare, other)
     let travel = has_any(low, words.TRAVEL)
     let meeting = has_any(low, words.MEETING)
     let payment = has_any(low, words.PAYMENT)
@@ -353,10 +451,15 @@ pub fn find(subject: Text, body: Text) -> Code? {
     good = clear_of(kept, other)
     if good.len == 0 and bare.len == 0 { return Option.None }
 
+    var lone: List[Text] = []
+    for c in list { if has_digit(c.bare) and alone(t, c) and not lone.contains(c.bare) { lone.push(c.bare) } }
+    let special = travel or meeting or payment or has_any(low, words.SALE)
+    // Outside a message about signing in, these make a number below the bare word something else.
+    let about = About { signing: signing and not special, things: special or not signing and inside_any(low, words.THINGS), lines: lone.len, subject: top.len }
     var seen: List[Scored] = []
-    for c in candidates(t, all) {
-        if is_something_else(t, low, c) { continue }
-        let p = points(t, c, good, bare, other, top.len)
+    for c in list {
+        let twice = lone.contains(c.bare) and in_both(t, c.bare, top.len)
+        let p = points(t, low, c, good, bare, other, twice, about)
         if p <= 0 { continue }
         var known = false
         for i in 0..seen.len {

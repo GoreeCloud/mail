@@ -32,6 +32,7 @@ jobs:
       - run: cargo build --release --locked
         working-directory: codi
       - run: codi/target/release/codi format --check engine/*.codi
-      - run: python3 tests/engine.py
+      - run: tests/fetch-others.sh "$RUNNER_TEMP/others"
+      - run: python3 tests/engine.py --others "$RUNNER_TEMP/others"
         env:
           CODI: ${{ github.workspace }}/codi/target/release/codi

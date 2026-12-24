@@ -1,0 +1,19 @@
+#!/bin/sh
+# Downloads the email texts of six open-source projects at fixed revisions, for tests/engine.py --others FOLDER.
+# Only text files are fetched. They are read as data, never run, and never copied into this repository.
+# Usage: tests/fetch-others.sh FOLDER          SPDX-License-Identifier: Apache-2.0
+set -eu
+mkdir -p "$1"; cd "$1"
+get() {
+    name=$1 from=$2 at=$3; shift 3
+    git init -q "$name"; git -C "$name" sparse-checkout set --no-cone "$@"
+    git -C "$name" fetch -q --depth 1 --filter=blob:none "https://github.com/$from" "$at"
+    git -C "$name" remote add origin "https://github.com/$from"; git -C "$name" config remote.origin.promisor true; git -C "$name" config remote.origin.partialclonefilter blob:none
+    git -C "$name" -c core.symlinks=false checkout -q "$at"
+}
+get keycloak keycloak/keycloak ce60841c614732531770409d53d214b48e085335 '/themes/src/main/resources*/theme/base/email/messages/*'
+get hanko teamhanko/hanko 6f4ba2eb6788a1c8a0955988b8cce509bc99b0dc '/backend/mail/**'
+get zitadel zitadel/zitadel 3ec2edf97e50f207444b6683eb12f51cd48cf41c '/internal/notification/static/i18n/*'
+get appwrite appwrite/appwrite 12db374233e87f8e1e4c52ac338bb26509d82e77 '/app/config/locale/translations/*'
+get firefox mozilla/fxa-content-server-l10n 3ee46642e921418ea5ed85a709a753b99bba2769 '/locale/**/emails.ftl'
+get kratos ory/kratos b86338da04a040247a07f46100a86dcfb3875909 '/courier/template/courier/builtin/templates/**'
