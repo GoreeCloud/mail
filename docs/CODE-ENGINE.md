@@ -40,7 +40,7 @@ As the message shows it. A dash stays, because a site may ask for it. A space go
 
 ## Results with real mail, December 24, 2026
 
-The founder let his own mailbox be used. 29 messages were tested: 18 with a code and 11 without. Codes, names, addresses and links were replaced first, the copies were deleted afterwards, and nothing from them is in this repository.
+The founder let his own mailbox be used. 29 messages were tested: 18 with a code and 11 without. Codes, names, addresses and links were replaced before the test, and nothing from the messages is in this repository.
 
 | | First try | After the fixes |
 | --- | --- | --- |
@@ -81,6 +81,6 @@ The final set must keep giving no wrong stamp. Its share of found codes is print
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T23:13:49+00:00 |
+| Last edited | 2026-12-24T23:16:31+00:00 |
