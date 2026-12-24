@@ -132,7 +132,7 @@ def looks(r):
     while True:
         h1, h2 = mixed(r, 3), mixed(r, 3)
         if all(any(x.isdigit() for x in h) for h in (h1, h2)): break
-    return {'six': (a, a), 'four': (b, b), 'eight': (c, c), 'three and three': (f'{a[:3]} {a[3:]}', a), 'with a dash': (f'{a[:3]}-{a[3:]}', a), 'letters': (m, m), 'letters in two parts': (f'{h1} {h2}', h1 + h2), 'behind G-': (f'G-{a}', a)}
+    return {'six': (a, a), 'four': (b, b), 'eight': (c, c), 'three and three': (f'{a[:3]} {a[3:]}', a), 'with a dash': (f'{a[:3]}-{a[3:]}', f'{a[:3]}-{a[3:]}'), 'letters': (m, m), 'letters in two parts': (f'{h1} {h2}', h1 + h2), 'behind G-': (f'G-{a}', a)}
 
 def head(domain, results='dmarc=pass header.from={d}; dkim=pass header.d={d}', provider='mx.mailhost.example', name='Service'):
     return f'Authentication-Results: {provider}; {results.format(d=domain)}\r\nFrom: "{name}" <no-reply@{domain}>\r\nTo: alex@reedfamily.example\r\nSubject: x\r\n'

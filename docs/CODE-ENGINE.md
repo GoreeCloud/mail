@@ -29,14 +29,31 @@ CODI=/path/to/codi python3 tests/engine.py
 
 ## When a sender is proven
 
-- The provider's own result says that DMARC passed for the domain in From. Without a DMARC result, a DKIM signature by that domain or its parent is enough, or SPF for exactly that domain.
+- The provider's own result says that DMARC passed for the domain in From, or for its parent domain. Gmail names the parent when its rules covered the message. Without a DMARC result, a DKIM signature by that domain or its parent is enough, or SPF for exactly that domain.
 - Only the topmost result with the provider's name counts, because the provider writes above everything it received. This relies on the provider always adding one.
 - Results inside comments or quotes are ignored. A message with two senders, or with a shown name that claims another domain, fails.
 - A code that names its site, as in `@shop.example #482913`, is held back when the sender is somebody else.
 
-## Results, December 24, 2026
+## How a code is copied
 
-All messages are made up. The same person wrote the rules and the messages, so real mail will be harder.
+As the message shows it. A dash stays, because a site may ask for it. A space goes, and so does `G-`.
+
+## Results with real mail, December 24, 2026
+
+The founder let his own mailbox be used. 29 messages were tested: 18 with a code and 11 without. Codes, names, addresses and links were replaced first, the copies were deleted afterwards, and nothing from them is in this repository.
+
+| | First try | After the fixes |
+| --- | --- | --- |
+| Codes offered exactly as shown | 14 of 18 | 18 of 18 |
+| Codes offered without their dash | 2 | 0 |
+| Codes not offered | 2 | 0 |
+| Codes offered in messages without one | 0 of 11 | 0 of 11 |
+
+**The first try is the fair result.** It did not reach either goal below. The faults were a dash that was dropped, a sender that Gmail had proven through its parent domain, and a code in capital and small letters. The second column only shows that these are fixed: the rules have now seen these messages. They are few, all in English, and from one mailbox.
+
+## Results with made-up mail, December 24, 2026
+
+The same person wrote the rules and these messages, so they say less than real mail.
 
 | Set | Messages | First try: stamps that were right | First try: codes found | Now |
 | --- | --- | --- | --- | --- |
@@ -47,7 +64,7 @@ All messages are made up. The same person wrote the rules and the messages, so r
 
 - **At least 98% of stamps right: met** in the final set.
 - **At least 95% of codes found: not met** on wording it has not seen. It fails by staying silent, never by a wrong stamp.
-- No code was offered in 960 messages from 24 kinds of failed sender.
+- No code was offered in 1,120 messages from 28 kinds of failed sender.
 - Linux and WebAssembly gave the same answers for every message.
 - Most messages take well under a millisecond. One of 3 MB took 81 ms, because only the first 20,000 bytes are read.
 
@@ -58,12 +75,12 @@ The final set must keep giving no wrong stamp. Its share of found codes is print
 - Android is not tested yet.
 - A message that never uses a word for “code” gives no stamp.
 - Only the digits 0 to 9 are read, not Arabic or full-width ones.
-- Lower-case codes without digits are not found.
+- Lower-case codes without digits are not found. Codes that mix capital and small letters are found only with a digit and on a line of their own.
 - Filters are not part of the engine yet.
 
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T22:45:28+00:00 |
+| Last edited | 2026-12-24T23:13:49+00:00 |

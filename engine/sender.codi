@@ -127,7 +127,9 @@ fn judge(results: Text, domain: Text) -> Sender {
             let r = m.slice(6, m.len)
             // Two answers that differ are no answer.
             dmarc = if dmarc == "" or dmarc == r { r } else { "fail" }
-            aligned = property(words, "header.from") == domain
+            // Some providers, such as Gmail, name the parent domain when its rules covered this one.
+            let by = property(words, "header.from")
+            aligned = by != "" and within(domain, by)
         } else if m == "dkim=pass" {
             let d = property(words, "header.d")
             let by = if d != "" { d } else { domain_of(property(words, "header.i")) }

@@ -16,8 +16,9 @@ const HARD_SPACE = " "
 struct Mark { from: Int, to: Int, points: Int }
 enum Kind { Digits, Mixed, Caps, Small, Word }
 struct Piece { from: Int, to: Int, kind: Kind }
-struct Candidate { from: Int, to: Int, value: Text, kind: Kind }
-struct Scored { value: Text, points: Int }
+// `value` is the code as an app copies it. `bare` is the same without dashes, to count and compare.
+struct Candidate { from: Int, to: Int, value: Text, bare: Text, kind: Kind }
+struct Scored { value: Text, bare: Text, points: Int }
 
 // Words
 // -----
@@ -105,6 +106,11 @@ fn joint(t: Text, a: Piece, b: Piece) -> Int {
 // Digits in boxes of their own arrive with a space or a new line between them.
 fn boxed(t: Text, a: Piece, b: Piece) -> Bool = b.to - b.from == 1 and is_digits(b.kind) and b.from - a.to <= 8 and t.slice(a.to, b.from).trim() == ""
 
+fn plain(t: Text, from: Int, p: Piece) -> Candidate {
+    let value = t.slice(p.from, p.to)
+    return Candidate { from: from, to: p.to, value: value, bare: value, kind: p.kind }
+}
+
 fn candidates(t: Text, all: List[Piece]) -> List[Candidate] {
     var out: List[Candidate] = []
     var k = 0
@@ -115,14 +121,14 @@ fn candidates(t: Text, all: List[Piece]) -> List[Candidate] {
             var j = k + 1
             var value = t.slice(p.from, p.to)
             while j < all.len and boxed(t, all[j - 1], all[j]) { value += t.slice(all[j].from, all[j].to); j += 1 }
-            if value.len >= 4 and value.len <= 8 { out.push(Candidate { from: p.from, to: all[j - 1].to, value: value, kind: Kind.Digits }) }
+            if value.len >= 4 and value.len <= 8 { out.push(Candidate { from: p.from, to: all[j - 1].to, value: value, bare: value, kind: Kind.Digits }) }
             k = j
             continue
         }
         // Google and Facebook put `G-` and `FB-` in front, and ask for the digits only.
         if k + 1 < all.len and (t.slice(p.from, p.to) == "G" or t.slice(p.from, p.to) == "FB") and joint(t, p, all[k + 1]) == 2 and is_digits(all[k + 1].kind) {
             let q = all[k + 1]
-            if q.to - q.from >= 5 and q.to - q.from <= 8 { out.push(Candidate { from: p.from, to: q.to, value: t.slice(q.from, q.to), kind: Kind.Digits }) }
+            if q.to - q.from >= 5 and q.to - q.from <= 8 { out.push(plain(t, p.from, q)) }
             k += 2
             continue
         }
@@ -140,16 +146,20 @@ fn candidates(t: Text, all: List[Piece]) -> List[Candidate] {
             }
         }
         if j == k + 1 {
-            out.push(Candidate { from: p.from, to: p.to, value: t.slice(p.from, p.to), kind: p.kind })
+            out.push(plain(t, p.from, p))
             k = j
             continue
         }
+        // A dash stays, because a site may ask for it. A space is only there to read more easily.
+        var shown = ""
         var value = ""
         var even = true
         var digits = true
         var every = true
         for x in k..j {
             let q = all[x]
+            if x > k and joint(t, all[x - 1], q) == 2 { shown += "-" }
+            shown += t.slice(q.from, q.to)
             value += t.slice(q.from, q.to)
             if q.to - q.from != size { even = false }
             if not is_digits(q.kind) { digits = false }
@@ -158,12 +168,12 @@ fn candidates(t: Text, all: List[Piece]) -> List[Candidate] {
         let years = size == 4 and digits and (value.starts_with("20") or value.starts_with("19")) and dashed
         let date = size == 2 and dashed
         if even and value.len >= 6 and value.len <= 10 and not years and not date and (digits or every or dashed and not spaced) {
-            out.push(Candidate { from: p.from, to: all[j - 1].to, value: value, kind: if digits { Kind.Digits } else if every or value != t.slice(p.from, all[j - 1].to) and has_digit(value) { Kind.Mixed } else { Kind.Caps } })
+            out.push(Candidate { from: p.from, to: all[j - 1].to, value: shown, bare: value, kind: if digits { Kind.Digits } else if every or value != t.slice(p.from, all[j - 1].to) and has_digit(value) { Kind.Mixed } else { Kind.Caps } })
         } else if not even and not dashed and letters.at(t, p.from - 1) != 43 and letters.at(t, p.from - 1) != 40 {
             // Only a space: a long number next to a short one, as in `482913 10 minutes`.
             for x in k..j {
                 let q = all[x]
-                if q.to - q.from >= 5 { out.push(Candidate { from: q.from, to: q.to, value: t.slice(q.from, q.to), kind: q.kind }) }
+                if q.to - q.from >= 5 { out.push(plain(t, q.from, q)) }
             }
         }
         k = j
@@ -201,7 +211,7 @@ fn is_something_else(t: Text, low: Text, c: Candidate) -> Bool {
     if any_before(low, from, ["€", "£", "¥", "₹", "₩", "₽", "₺", "$", "•", "●", "usd", "eur", "gbp", "xxxx", "no.", "nr.", "nº", "n°", "№"]) { return true }
     if any_at(low, to, ["€", "£", "¥", "₹", "₩", "₽", "₺", "$", "%", "usd", "eur", "gbp", "kr ", "kr.", "zł", "pln", "tl ", "円", "元", "원", "руб", "грн", "年", "년", "km", "kg", "mb", "gb", "kb", "px", "号", "人"]) { return true }
     // `TX 78701`
-    if is_digits(c.kind) and c.value.len == 5 and before == 32 and letters.upper(letters.at(t, c.from - 2)) and letters.upper(letters.at(t, c.from - 3)) and not letters.word(letters.at(t, c.from - 4)) { return true }
+    if is_digits(c.kind) and c.bare.len == 5 and before == 32 and letters.upper(letters.at(t, c.from - 2)) and letters.upper(letters.at(t, c.from - 3)) and not letters.word(letters.at(t, c.from - 4)) { return true }
     return false
 }
 
@@ -252,12 +262,12 @@ fn points(t: Text, c: Candidate, good: List[Mark], bare: List[Mark], other: List
         }
         if o.from >= c.to and o.from - c.to <= 2 and not t.slice(c.to, o.from).contains("\n") { return 0 }
     }
-    let n = c.value.len
+    let n = c.bare.len
     var p = best + (if lone { 3 } else { 0 }) + (if c.from < subject { 1 } else { 0 })
     if is_digits(c.kind) {
         if n < 4 or n > 10 { return 0 }
         p += if n == 6 { 2 } else if n <= 8 { 1 } else { 0 }
-        if n == 4 and (c.value.starts_with("19") or c.value.starts_with("20")) { p -= if gap <= 6 or lone { 0 } else { 6 } }
+        if n == 4 and (c.bare.starts_with("19") or c.bare.starts_with("20")) { p -= if gap <= 6 or lone { 0 } else { 6 } }
         // `4821 Maple Street`
         if n <= 5 and gap > 14 and not lone and letters.at(t, c.to) == 32 and letters.upper(letters.at(t, c.to + 1)) and letters.lower(letters.at(t, c.to + 2)) { p -= 3 }
     } else if is_mixed(c.kind) {
@@ -268,7 +278,10 @@ fn points(t: Text, c: Candidate, good: List[Mark], bare: List[Mark], other: List
         if n < 6 or n > 10 or gap > 44 and not lone { return 0 }
     } else if is_caps(c.kind) {
         if n < 6 or n > 10 or not lone and gap > 3 { return 0 }
-    } else { return 0 }
+    } else if not lone or n < 5 or n > 10 or not has_digit(c.bare) {
+        // Capital and small letters together, as in `K4tdxu`, are a code only with a digit and on a line of their own.
+        return 0
+    }
     return p
 }
 
@@ -347,15 +360,15 @@ pub fn find(subject: Text, body: Text) -> Code? {
         if p <= 0 { continue }
         var known = false
         for i in 0..seen.len {
-            if seen[i].value == c.value {
+            if seen[i].bare == c.bare {
                 // The same code twice is a good sign, once.
-                seen[i] = Scored { value: c.value, points: (if p > seen[i].points { p } else { seen[i].points }) + 1 }
+                seen[i] = Scored { value: seen[i].value, bare: c.bare, points: (if p > seen[i].points { p } else { seen[i].points }) + 1 }
                 known = true
             }
         }
-        if not known { seen.push(Scored { value: c.value, points: p }) }
+        if not known { seen.push(Scored { value: c.value, bare: c.bare, points: p }) }
     }
-    var best = Scored { value: "", points: 0 }
+    var best = Scored { value: "", bare: "", points: 0 }
     var second = 0
     for s in seen {
         if s.points > best.points { second = best.points; best = s } else if s.points > second { second = s.points }

@@ -17,11 +17,12 @@
 Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/engine.py`
 
 - Every new word in `engine/words.codi` is tested by itself. A new rule also needs a message that must get no code.
+- Never put real mail in this repository, not even with the codes changed. Write a made-up message that shows the same thing.
 - Measure a change to the rules with messages written after it. Never tune the rules to `tests/final.py`; write a new set.
 
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T22:45:28+00:00 |
+| Last edited | 2026-12-24T23:13:49+00:00 |

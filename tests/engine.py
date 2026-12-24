@@ -58,11 +58,17 @@ sender('DMARC passes, in capitals and over two lines', 'proven', 'proven', 'AUTH
 sender('no DMARC, but signed by the same domain', 'proven', 'proven', h(d, 'dkim=pass header.d={d}'))
 sender('no DMARC, signed by the parent domain', 'proven', 'proven', h('mail.' + d, 'dkim=pass header.i=@northpass.example'))
 sender('no DMARC, sent by the same domain', 'proven', 'proven', h(d, 'spf=pass smtp.mailfrom=bounce@{d}'))
+sender('DMARC passes for the parent domain', 'proven', 'proven', h('mail.' + d, 'dmarc=pass (p=REJECT) header.from=northpass.example'))
+sender('DMARC passes for the parent domain, sent on by a second provider', 'proven', 'proven', h('mail.' + d, 'dkim=pass header.i=@mail.northpass.example; dkim=pass header.i=@relay.example; spf=pass smtp.mailfrom=bounce@relay.example; dmarc=pass header.from=northpass.example') + 'Authentication-Results: relay.example; dmarc=pass header.from=mail.northpass.example\r\n')
 sender('no provider results are expected', 'unchecked', 'unchecked', f'From: a@{d}\r\n', provider='')
 FAILED = [
  ('DMARC fails', 'failed', 'failed', h(d, 'dmarc=fail header.from={d}; dkim=pass header.d={d}')),
  ('DMARC fails, but SPF passes', 'failed', 'failed', h(d, 'spf=pass smtp.mailfrom=a@{d}; dmarc=fail header.from={d}')),
  ('DMARC passes for another domain', 'failed', 'other_domain', h(d, 'dmarc=pass header.from=elsewhere.example')),
+ ('DMARC passes for a part of the domain', 'failed', 'other_domain', h(d, 'dmarc=pass header.from=user.{d}')),
+ ('DMARC passes for a name that only ends the same', 'failed', 'other_domain', h(d, 'dmarc=pass header.from=pass.example')),
+ ('DMARC passes for `example`', 'failed', 'other_domain', h(d, 'dmarc=pass header.from=example')),
+ ('DMARC passes without a domain', 'failed', 'other_domain', h(d, 'dmarc=pass')),
  ('two DMARC results that differ', 'failed', 'failed', h(d, 'dmarc=pass header.from={d}; dmarc=none header.from={d}')),
  ('signed by a stranger', 'unproven', 'unproven', h(d, 'dkim=pass header.d=elsewhere.example')),
  ('signed by a name that only ends the same', 'unproven', 'unproven', h(d, 'dkim=pass header.d=pass.example')),
@@ -99,6 +105,13 @@ for t, want in (('It expires in 10 minutes.', 10), ('Valid for 2 hours.', 120), 
 for s, t, want, what in (('Code', 'Your verification code is 482913 10 minutes', '482913', 'a number right behind the code'), ('Sign in', 'Your verification code: 2024', '2024', 'a code that looks like a year'), ('Sign in', 'Sign in before December 31, 2026 to keep your code.', '', 'a year'), ('x', 'Your verification code: 482913.', '482913', 'a full stop behind it'), ('Sign in', 'In order to sign in, enter this code: 482913', '482913', '“in order to”'),
     ('x', 'Verification code: 482.913', '', 'a decimal number'), ('x', 'Verification code: 48291348291', '', 'too long'), ('x', 'Verification code: 123', '', 'too short'), ('', '', '', 'an empty message'), ('Security code', 'Visit https://x.example/482913', '', 'a number in a link')):
     g = read(h(d), s, t); ok(g['code'] == want, what, g)
+
+# A code is copied as the message shows it: a dash stays, a space goes. Taken from what real messages look like.
+for s, t, want, what in (('Your sign-in code', 'Use this code to sign in:\n\nRWTK-52H7\n\nIt expires in 10 minutes.', 'RWTK-52H7', 'letters and digits with a dash'), ('Kiln confirmation code: 482-913', 'Please use the code below.\n482-913\nThank you.', '482-913', 'a dash in the subject and in the text'),
+    ('Confirmation code: 482913', 'Please use the code below.\n482-913', '482913', 'the same code with and without a dash'), ('Your sign-in code', 'Verification code: 482 913', '482913', 'a space'), ('Your code', 'Your verification code is G-482913', '482913', '`G-` is not part of the code'),
+    ('Your temporary login code', 'Log in to Kiln\nT4mxru\nSign in with a link\nNever share this code.', 'T4mxru', 'capital and small letters on a line of their own'), ('Your temporary login code', 'Log in to Kiln with T4mxru today.', '', 'the same inside a sentence'),
+    ('Your temporary login code', 'Never share this code.\nMcKinley\nKiln Team', '', 'a name on a line of its own'), ('Your new iPhone17', 'Never share this with anyone.\niPhone17\nSee you soon.', '', 'a product on a line of its own'), ('Sign-in code', 'Call 512-555-0142 for help.', '', 'a phone number')):
+    g = read(h(d), s, t); ok(g['code'] == want, what, g); everything.append([HOST, h(d), 'Service', s, t, g])
 
 # Every word in the lists does its job.
 src = (ROOT / 'engine/words.codi').read_text(encoding='utf-8')
