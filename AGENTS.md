@@ -11,14 +11,17 @@
 - Screens follow approved drawings and GoreeCloud UI. Every package carries the official Mail icon from GoreeCloud/brand-assets.
 - Say that Mail beats a competitor only with a dated test.
 - Keep private addresses, device names and credentials out of this repository.
-- `main` is protected. Every change needs a pull request with the `docs` check passing.
+- `main` is protected. Every change needs a pull request with the `docs` and `engine` checks passing.
 - Update the affected files in `docs/` in the same pull request.
 
-Verify: `python3 scripts/check_docs.py`
+Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/engine.py`
+
+- Every new word in `engine/words.codi` is tested by itself. A new rule also needs a message that must get no code.
+- Measure a change to the rules with messages written after it. Never tune the rules to `tests/final.py`; write a new set.
 
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T20:19:59+00:00 |
+| Last edited | 2026-12-24T22:45:28+00:00 |

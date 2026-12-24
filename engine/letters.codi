@@ -1,0 +1,68 @@
+// Small questions about bytes and text, used by the rest of the engine.
+// SPDX-License-Identifier: Apache-2.0
+
+pub fn at(t: Text, i: Int) -> Int = if i >= 0 and i < t.len { t.byte(i) } else { -1 }
+pub fn digit(c: Int) -> Bool = c >= 48 and c <= 57
+pub fn upper(c: Int) -> Bool = c >= 65 and c <= 90
+pub fn lower(c: Int) -> Bool = c >= 97 and c <= 122
+pub fn word(c: Int) -> Bool = digit(c) or upper(c) or lower(c)
+pub fn space(c: Int) -> Bool = c == 32 or c >= 9 and c <= 13
+// A letter of any alphabet: everything outside ASCII counts as one.
+pub fn letter(c: Int) -> Bool = upper(c) or lower(c) or c >= 128
+
+pub fn starts(t: Text, i: Int, part: Text) -> Bool = i >= 0 and i + part.len <= t.len and t.slice(i, i + part.len) == part
+// The first position of a part from `i` on, or -1.
+pub fn find(t: Text, i: Int, part: Text) -> Int {
+    if i >= t.len { return -1 }
+    let k = t.slice(i, t.len).find(part)
+    return if k < 0 { k } else { k + i }
+}
+// The first `most` bytes at the longest, never cutting a character in two.
+pub fn first(t: Text, most: Int) -> Text {
+    if t.len <= most { return t }
+    var n = most
+    while n > 0 and t.byte(n) & 192 == 128 { n -= 1 }
+    return t.slice(0, n)
+}
+
+fn pair(var out: List[Int], a: Int, b: Int) {
+    out.push(a)
+    out.push(b)
+}
+// Small letters for Latin, Greek and Cyrillic. The length stays the same, so every position still fits the text it came from.
+pub fn fold(t: Text) -> Text {
+    var out: List[Int] = []
+    var i = 0
+    while i < t.len {
+        let c = t.byte(i)
+        let d = at(t, i + 1)
+        if c < 128 or d < 128 or d > 191 {
+            out.push(if upper(c) { c + 32 } else { c })
+            i += 1
+            continue
+        }
+        i += 2
+        if c == 195 and d <= 158 and d != 151 {
+            pair(var out, c, d + 32)
+        } else if c == 196 and d != 176 and d != 177 and d != 184 and d < 185 or c == 197 and d >= 138 and d <= 183 {
+            pair(var out, c, d | 1)
+        } else if (c == 196 and d >= 185 or c == 197 and (d <= 135 or d >= 185 and d <= 189)) and d & 1 == 1 {
+            if c == 196 and d == 191 { pair(var out, 197, 128) } else { pair(var out, c, d + 1) }
+        } else if c == 206 and d >= 145 and d <= 159 {
+            pair(var out, 206, d + 32)
+        } else if c == 206 and d >= 160 and d <= 169 {
+            pair(var out, 207, d - 32)
+        } else if c == 206 and (d == 134 or d >= 136 and d <= 138) {
+            pair(var out, 206, if d == 134 { 172 } else { d + 37 })
+        } else if c == 206 and (d == 140 or d == 142 or d == 143) {
+            pair(var out, 207, if d == 140 { 140 } else { d - 1 })
+        } else if c == 208 and d >= 144 and d <= 159 {
+            pair(var out, 208, d + 32)
+        } else if c == 208 and d >= 160 and d <= 175 {
+            pair(var out, 209, d - 32)
+        } else if c == 208 and d >= 128 and d <= 143 {
+            pair(var out, 209, d + 16)
+        } else { pair(var out, c, d) }
+    }
+    return Text.from_bytes(out) catch why { t }
+}

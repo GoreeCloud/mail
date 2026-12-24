@@ -1,0 +1,32 @@
+// The part of GoreeCloud Mail that every app shares: sign-in codes and proof of the sender.
+// One source for the service, Android, Linux and the web. It needs no permission: no files, no network, no clock.
+// SPDX-License-Identifier: Apache-2.0
+use codes
+use sender
+
+struct Message { value: Text, held: Bool, site: Text, minutes: Int, trust: Text, why: Text }
+
+// `provider` is the name my mail provider signs its results with, such as `mx.google.com`, or empty if it gives none.
+// `head` is the message's head as it arrived. `name`, `subject` and `text` are already decoded, and `text` is plain text.
+export fn Message.read(provider: Text, head: Text, name: Text, subject: Text, text: Text) -> Message {
+    let s = sender.check(provider, head, name)
+    let trust = match s.trust { Proven => "proven", Failed => "failed", Unproven => "unproven", Unchecked => "unchecked" }
+    let none = Message { value: "", held: false, site: s.domain, minutes: 0, trust: trust, why: s.reason }
+    let c = codes.find(subject, text).or_fail("no code") catch why { return none }
+    let elsewhere = c.site != "" and not sender.within(c.site, s.domain) and not sender.within(s.domain, c.site)
+    let held = trust == "failed" or trust == "unproven" or elsewhere
+    // A code that is held back never leaves the engine, so no app can show it by mistake.
+    return Message { value: if held { "" } else { c.value }, held: held, site: if c.site != "" { c.site } else { s.domain }, minutes: c.minutes, trust: trust, why: if elsewhere and trust != "failed" { "other_site" } else { s.reason } }
+}
+// The code to offer, or an empty text.
+export fn Message.code(m: Message) -> Text = m.value
+// Whether there is a code that is not offered.
+export fn Message.held(m: Message) -> Bool = m.held
+// `proven`, `failed`, `unproven` or `unchecked`.
+export fn Message.trust(m: Message) -> Text = m.trust
+// Why, as a short word that an app turns into a sentence.
+export fn Message.reason(m: Message) -> Text = m.why
+// The site the code is for.
+export fn Message.site(m: Message) -> Text = m.site
+// How long the code works from when it was sent, or 0 if the message does not say.
+export fn Message.minutes(m: Message) -> Int = m.minutes
