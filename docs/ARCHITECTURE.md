@@ -1,0 +1,82 @@
+# Architecture
+
+> Planned. Nothing is implemented.
+
+## Two parts
+
+Mail is a service that I host, and three apps that talk to it. A web page cannot open an IMAP or SMTP connection, so the web app needs a service in any case. One service also gives every device the same filters, keeps provider passwords in one protected place, and lets phones receive mail without holding several IMAP connections open.
+
+```text
+Linux app (Qt Quick)  ─┐
+Android app (Compose) ─┼─ HTTPS, JMAP ─ Mail service ─┬─ IMAP and SMTP: Gmail, Outlook.com, others
+Web app and PWA       ─┘                              ├─ PostgreSQL and encrypted message store
+                                                      └─ Later: my own mail server
+```
+
+The apps and the service speak JMAP ([RFC 8620](https://www.rfc-editor.org/rfc/rfc8620), [RFC 8621](https://www.rfc-editor.org/rfc/rfc8621)). It already covers changes, labels, search, sending and push. A future mail server that speaks JMAP can be added as another account type without rewriting the apps.
+
+## Stack
+
+| Part | Choice | Reason |
+| --- | --- | --- |
+| Service | Codi, PostgreSQL, containers | First-party language. Its roadmap lists encrypted connections, web services and PostgreSQL as done |
+| Shared library | Codi | Codes, sender checks and filters, written once. The GoreeMark parser already runs from one Codi source on Android, web and Linux |
+| Android | Kotlin, Jetpack Compose, Material 3 Expressive | GoreeCloud's Android standard |
+| Linux | Qt Quick 6.12.0, with Qt WebEngine for message bodies | Approved framework, and the first with a GoreeCloud window adapter |
+| Web and PWA | React, TypeScript, GoreeCloud UI | Approved framework, and the one planned for Contacts |
+| Offline storage | SQLite on Android and Linux, IndexedDB on the web | Recent mail, drafts and the outbox |
+
+**The main risk:** Codi has no mail libraries. IMAP and SMTP are text protocols that I can write in Codi. MIME is where hostile input arrives, so phase 0 audits a maintained open-source parser to connect through Codi's C interface. Whether each engine can later be rewritten in Codi is recorded here once it is chosen. If Codi blocks a phase, the gap goes into Codi's planned features, and another language covers it only until then.
+
+## Finding codes
+
+1. Fixed rules, no AI. Mail looks for a code near words such as “verification code”, first in the subject and then in the text.
+2. It accepts 4 to 10 letters or digits, with spaces or dashes, and codes split across separate boxes.
+3. It rejects order numbers, prices, dates, phone numbers, postcodes, tracking numbers and years.
+4. When two candidates score alike, there is no stamp. No stamp is better than a wrong one.
+5. A code is stored encrypted and deleted after it expires. It never enters logs, analytics, exported settings or AI requests.
+6. “Not a code” and “Missed a code” correct mistakes on my own service only.
+
+**Proving a sender:** Mail reads the SPF, DKIM and DMARC result added by my own mail provider, and ignores copies of that header added by anyone else. The domain must match the visible sender. When a provider gives no result, Mail says “not checked”.
+
+**Copying:** Android marks the clipboard entry as sensitive. Android and Linux clear it after 60 seconds if it still holds the code. A web page can clear the clipboard only while it is in use, so the web app says that the code may stay. Android 16 [hides codes on the lock screen](https://www.androidauthority.com/android-16-sensitive-notifications-lock-screen-3501564). Mail keeps that, and asks for an unlock before copying.
+
+## Labels and folders by provider
+
+| Account | Labels | Folders |
+| --- | --- | --- |
+| Gmail | Real Gmail labels, through [Google's IMAP extension](https://developers.google.com/gmail/imap/imap-extensions) | Gmail has only labels, so moving means changing them. Mail explains this once |
+| Servers that accept custom keywords | Stored on the server | Real folders |
+| Other servers | Kept in Mail, marked “only in GoreeCloud Mail” | Real folders |
+
+## Connecting accounts
+
+| Provider | Method | Verified on December 24, 2026 |
+| --- | --- | --- |
+| Gmail | Google sign-in, with the owner's own Google project | In “Testing”, access [ends after seven days](https://support.google.com/cloud/answer/15549945), so the project must be “In production”. Google lists [personal use as an exception](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) to verification, and unverified apps have a [100-user cap](https://support.google.com/cloud/answer/13463817) |
+| Outlook.com | Microsoft sign-in | Password-only access [ended in September 2024](https://support.microsoft.com/office/c5d65390-9676-4763-b41f-d7986499a90d). Some new accounts [cannot send through SMTP](https://learn.microsoft.com/answers/a/13079626), so sending needs a Microsoft Graph fallback |
+| Others | IMAP and SMTP with an app password | Settings are found automatically where possible |
+
+Setup tests receiving and sending separately, and names the exact problem.
+
+## Data
+
+| Record | Holds |
+| --- | --- |
+| Person | Sign-in identity, settings, encryption key reference |
+| Account | Provider, addresses, encrypted token, sync position |
+| Membership | Person, shared mailbox, role |
+| Message | Provider ID, conversation, sender, dates, flags, sender result, encrypted body location |
+| Label, folder | Name, color, shape, parent, provider link |
+| Filter, filter run | Rules, order, affected messages, undo data |
+| Code | Message, encrypted value, site, expiry, state |
+| Outbox | Draft, attachments, send time, attempts, a key that prevents double sending |
+
+The provider stays the authority for mail, and Mail's copy can be rebuilt. Settings, filters, notes and labels that exist only in Mail are what backups must protect.
+
+| Document control | Value |
+| --- | --- |
+| Status | Planning |
+| Internal document revision | rev.1 |
+| External document version | 1.0.0 |
+| Last edited | 2026-12-24T20:19:59+00:00 |

@@ -1,0 +1,24 @@
+# Working on GoreeCloud Mail
+
+- Codes, sender checks and filters live in the shared Codi library, with a test for the refusal as well as the success.
+- Never offer a code when its sender check failed, or when two candidates score alike.
+- Codes, message text, addresses and tokens never enter logs, analytics, fixtures or AI requests. Test data is synthetic.
+- Treat every message as hostile. Never run its scripts, and never switch off the message sandbox.
+- Every request is checked for its person in the service and again in the database.
+- Sending, deleting and forwarding need their own permission. Message text, AI output and add-ons never grant it.
+- No hidden read receipts, link tracking, telemetry, ads or paid plans.
+- No GoreeCloud address, account or key is a default.
+- Screens follow approved drawings and GoreeCloud UI. Every package carries the official Mail icon from GoreeCloud/brand-assets.
+- Say that Mail beats a competitor only with a dated test.
+- Keep private addresses, device names and credentials out of this repository.
+- `main` is protected. Every change needs a pull request with the `docs` check passing.
+- Update the affected files in `docs/` in the same pull request.
+
+Verify: `python3 scripts/check_docs.py`
+
+| Document control | Value |
+| --- | --- |
+| Status | Planning |
+| Internal document revision | rev.1 |
+| External document version | 1.0.0 |
+| Last edited | 2026-12-24T20:19:59+00:00 |

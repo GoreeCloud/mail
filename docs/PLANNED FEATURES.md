@@ -1,0 +1,107 @@
+# Planned features
+
+> Everything here is planned. Nothing is built yet. The phase numbers are those in the [roadmap](ROADMAP.md).
+
+**The rule for every feature:** match the best competitor first, then beat it in a way that a test can show. A feature that only matches is not finished.
+
+## Signature features
+
+| Feature | What it does | Phase |
+| --- | --- | --- |
+| **Code stamps** | A sign-in code appears in the message list as a stamp. One tap copies it, and the message stays closed. Also in notifications, a widget and a Codes view | 1 to 4 |
+| **Held-back codes** | A code is not offered when its sender cannot be proven. Mail says why, and I can still open the message | 1 |
+| **Filters you can read** | A filter is a sentence. It shows what it would catch before it is saved, and a whole run can be undone | 3 |
+| **Why is this here?** | Every message explains its filter, label, sender check and notification | 3 |
+| **Sorting by message, not by sender** | A shop's receipt and its newsletter go to different places, even from the same address | 3 |
+| **Sunday delivery** | Newsletters and sales arrive together on the day I choose | 6 |
+| **Front desk** | A shared household inbox that shows who is answering what | 6 |
+
+## Reading and finding
+
+| Feature | Learned from | How Mail goes further | Phase |
+| --- | --- | --- | --- |
+| All inboxes in one list, or one account at a time | Thunderbird, Mailspring, Spark | The same order and unread count on every device | 2 |
+| Conversations | Gmail | Can be switched off for one conversation, and a message can be split out | 2 |
+| Search with operators | Gmail | Works offline for stored mail, shows why each result matched, and saves as a live folder | 2 |
+| Search inside attachments | Gmail | Runs on my own server | 6 |
+| Newsletter view | Gmail, Proton Mail | Shows how often each sender writes and how often I open it, counted only on my server | 3 |
+| Priority people | Spark | Uses rules I can see and change, not a hidden score | 3 |
+| Split inbox tabs | Superhuman | Mail suggests the tabs. I do not type in addresses one by one | 3 |
+| Bundle a noisy sender into one line | HEY | One tap, and it opens in place | 3 |
+| Tags, folders inside folders, quick filter bar, message source, calendar invitations | Thunderbird | On the phone and web too | 3 |
+| Dark reading, larger text, plain-text view, read aloud, translation when connected | Several | Dark mode never hides a logo or text. The original is one tap away | 2 to 6 |
+
+## Organizing
+
+| Feature | Learned from | How Mail goes further | Phase |
+| --- | --- | --- | --- |
+| Labels, many on one message | Gmail | Each has a color and a shape. They work on servers that have no labels | 3 |
+| Folders, nested | Thunderbird | Any account, with a clear note where a provider works differently | 3 |
+| Filters on new and existing mail | Fastmail, Thunderbird | Preview, history and undo | 3 |
+| Approve new senders first | HEY, Spark | Optional. A sign-in code from a proven new sender still gets through | 3 |
+| Snooze | Gmail, Proton Mail, Mailspring | No limit and no paid plan. Can also wake on a reply or at a place | 3 |
+| Pin, star, archive, mute, bulk changes | Gmail, Fastmail | Undo for each one, on every device | 3 |
+| Reply later, one after another | HEY | Works with any account | 3 |
+| Paper trail: bills, tickets, receipts, parcels | HEY, Gmail | Found with fixed rules, with dates and totals I can export | 6 |
+| Swipes, keyboard shortcuts, command palette | Superhuman, Spark | All can be changed. Presets for Gmail and Thunderbird habits | 2 to 4 |
+
+## Writing and sending
+
+| Feature | Learned from | How Mail goes further | Phase |
+| --- | --- | --- | --- |
+| Rich text, plain text, signatures, aliases, templates | Mailspring, Thunderbird | Templates have fill-in fields, and are shared with the household when I choose | 3 |
+| Undo send, send later | Gmail, Mailspring | Sent by my server, so my device can be off | 3 |
+| Remind me if nobody answers | Mailspring, Gmail | Quiet when an answer arrives from another address | 3 |
+| Check before sending | Gmail | Missing attachment, wrong account, unusual recipient, and reply-all to many people | 3 |
+| Mail merge with a preview | Thunderbird add-ons | Built in, with a daily limit so that it cannot be used for spam | 6 |
+| Write together, with private notes | Spark | For shared mailboxes. Notes can never be sent by mistake | 6 |
+| Large files as a link | Proton Mail, Thunderbird | From my own Drive, with an end date and a password | 6 |
+| Password-protected message with an end date | Proton Mail, Gmail | Opens from my own server. Mail says plainly that a reader can still take a photo | 7 |
+| OpenPGP and S/MIME | Proton Mail, Thunderbird, FairEmail | Finds keys, checks them and backs them up without exposing them. Uses proven libraries only | 7 |
+
+## Privacy and safety
+
+| Feature | Learned from | How Mail goes further | Phase |
+| --- | --- | --- | --- |
+| Trackers and remote pictures blocked | Proton Mail | Lists what was blocked in each message | 2 |
+| Safe message view | FairEmail | Messages are isolated even when the cleaner misses something | 2 |
+| Real link shown before opening | Proton Mail, FairEmail | Look-alike addresses are pointed out | 2 |
+| Phishing warnings | Gmail, Proton Mail | Gives the reason, not only a red banner | 2 |
+| One-tap unsubscribe | Gmail, Proton Mail | Uses the safe standard only, and checks later that the mail really stopped | 3 |
+| Masked addresses | Proton Mail, Fastmail | Plus-addresses and connected alias services first. Unlimited ones of my own need the future mail server | 6, 8 |
+| App lock, screenshot setting, remote sign-out | Several | A separate lock for each person on a shared device | 4 |
+
+## For the household
+
+- Any number of people, each with separate sign-in, accounts, settings and storage.
+- Shared mailboxes with roles, “I will answer this”, private notes and a warning when two people reply.
+- Optional child accounts with approved senders. The child can see the rules.
+
+## Everywhere else
+
+- **Android:** three widgets (Latest code, Inbox, Write), actions in notifications, share menu, tablet and foldable layouts.
+- **Linux:** tray, notifications with a copy button, `mailto` links, offline use, multiple windows.
+- **Web and PWA:** installable, works offline for recent mail, web push, and full keyboard use.
+- **Moving in:** import from another account, MBOX and EML, plus Gmail filters and Thunderbird tags. The first import is a rehearsal that changes nothing.
+- **Moving out:** export everything in open formats at any time.
+- **For power users:** command line, JMAP, Sieve, signed webhooks, themes, and small add-ons with limited permissions.
+- **In every GoreeCloud app:** grouped and searchable settings, support center, bug reports, feature requests, version details, About, changelog and known issues.
+
+## Optional AI
+
+Summaries, draft replies, questions about my mail, to-do suggestions and filters written from a sentence. It is off until I connect my own GoreeCloud AI server or an OpenRouter key. Everything above works without it. AI can never send, delete, forward or open a link by itself.
+
+## Left out on purpose
+
+| Not included | Why |
+| --- | --- |
+| Hidden read receipts and link tracking, as sold by Mailspring and Superhuman | They spy on the person I write to. Mail blocks the same trick. An open request for a receipt, which the reader can refuse, is allowed |
+| Paid plans, limits that lift for money, and ads | Against my rules |
+| Hidden importance scores | I must be able to see why something was sorted |
+
+| Document control | Value |
+| --- | --- |
+| Status | Planning |
+| Internal document revision | rev.1 |
+| External document version | 1.0.0 |
+| Last edited | 2026-12-24T20:19:59+00:00 |
