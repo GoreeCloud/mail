@@ -1,0 +1,365 @@
+// Finds a sign-in code in a message, with fixed rules and no AI.
+// Every candidate gets points. When two are nearly equal there is no answer, because no stamp is better than a wrong one.
+// SPDX-License-Identifier: Apache-2.0
+use letters
+use words
+use sender
+
+// `site` is only filled in when the message itself names the site the code is for.
+pub struct Code { pub value: Text, pub site: Text, pub minutes: Int }
+
+const ENOUGH = 6
+const LEAD = 2
+// A space where a line may not break.
+const HARD_SPACE = " "
+
+struct Mark { from: Int, to: Int, points: Int }
+enum Kind { Digits, Mixed, Caps, Small, Word }
+struct Piece { from: Int, to: Int, kind: Kind }
+struct Candidate { from: Int, to: Int, value: Text, kind: Kind }
+struct Scored { value: Text, points: Int }
+
+// Words
+// -----
+
+// Whether a letter of a spaced alphabet ends right before `i`. Chinese, Japanese and Korean don't put spaces between words.
+fn letter_before(t: Text, i: Int) -> Bool {
+    var k = i - 1
+    if k < 0 { return false }
+    if t.byte(k) < 128 { return letters.word(t.byte(k)) }
+    while k > 0 and t.byte(k) & 192 == 128 { k -= 1 }
+    let c = t.byte(k)
+    return c >= 195 and c < 224
+}
+fn spots(t: Text, phrase: Text) -> List[Int] {
+    var out: List[Int] = []
+    let head = phrase.byte(0)
+    let tail = phrase.byte(phrase.len - 1)
+    var i = letters.find(t, 0, phrase)
+    while i >= 0 {
+        let cut = head < 224 and letters.letter(head) and letter_before(t, i) or phrase.len < 6 and letters.word(tail) and letters.word(letters.at(t, i + phrase.len))
+        if not cut { out.push(i) }
+        i = letters.find(t, i + 1, phrase)
+    }
+    return out
+}
+fn has_any(t: Text, list: Text) -> Bool {
+    for w in list.split("\n") { if spots(t, w).len > 0 { return true } }
+    return false
+}
+fn add_marks(t: Text, list: Text, points: Int, var out: List[Mark]) {
+    for w in list.split("\n") { for i in spots(t, w) { out.push(Mark { from: i, to: i + w.len, points: points }) } }
+}
+// Names that stand on or right behind the name of something else, as in `discount code` or `booking confirmation code`, don't count.
+fn clear_of(marks: List[Mark], other: List[Mark]) -> List[Mark] {
+    var out: List[Mark] = []
+    for m in marks {
+        var free = true
+        for o in other { if o.from < m.to and o.to + 1 >= m.from { free = false } }
+        if free { out.push(m) }
+    }
+    return out
+}
+fn names_in(name: Text, list: Text) -> Bool {
+    for w in list.split("\n") { if name.contains(w) { return true } }
+    return false
+}
+
+// Numbers
+// -------
+
+fn kind_of(t: Text, from: Int, to: Int) -> Kind {
+    var digits = 0
+    var big = 0
+    var small = 0
+    for i in from..to {
+        let c = t.byte(i)
+        if letters.digit(c) { digits += 1 } else if letters.upper(c) { big += 1 } else { small += 1 }
+    }
+    if big + small == 0 { return Kind.Digits }
+    if small == 0 { return if digits > 0 { Kind.Mixed } else { Kind.Caps } }
+    return if digits > 0 and big == 0 { Kind.Small } else { Kind.Word }
+}
+fn pieces(t: Text) -> List[Piece] {
+    var out: List[Piece] = []
+    var i = 0
+    while i < t.len {
+        if not letters.word(t.byte(i)) { i += 1; continue }
+        let from = i
+        while i < t.len and letters.word(t.byte(i)) { i += 1 }
+        out.push(Piece { from: from, to: i, kind: kind_of(t, from, i) })
+    }
+    return out
+}
+fn is_digits(k: Kind) -> Bool = match k { Digits => true, Mixed => false, Caps => false, Small => false, Word => false }
+fn is_mixed(k: Kind) -> Bool = match k { Mixed => true, Digits => false, Caps => false, Small => false, Word => false }
+fn is_caps(k: Kind) -> Bool = match k { Caps => true, Digits => false, Mixed => false, Small => false, Word => false }
+fn is_small(k: Kind) -> Bool = match k { Small => true, Digits => false, Mixed => false, Caps => false, Word => false }
+
+// What joins two pieces: 1 for one space, 2 for a dash, 0 for anything else.
+fn joint(t: Text, a: Piece, b: Piece) -> Int {
+    let s = t.slice(a.to, b.from)
+    if s == " " or s == HARD_SPACE { return 1 }
+    return if s == "-" or s == "–" { 2 } else { 0 }
+}
+// Digits in boxes of their own arrive with a space or a new line between them.
+fn boxed(t: Text, a: Piece, b: Piece) -> Bool = b.to - b.from == 1 and is_digits(b.kind) and b.from - a.to <= 8 and t.slice(a.to, b.from).trim() == ""
+
+fn candidates(t: Text, all: List[Piece]) -> List[Candidate] {
+    var out: List[Candidate] = []
+    var k = 0
+    while k < all.len {
+        let p = all[k]
+        let size = p.to - p.from
+        if size == 1 and is_digits(p.kind) {
+            var j = k + 1
+            var value = t.slice(p.from, p.to)
+            while j < all.len and boxed(t, all[j - 1], all[j]) { value += t.slice(all[j].from, all[j].to); j += 1 }
+            if value.len >= 4 and value.len <= 8 { out.push(Candidate { from: p.from, to: all[j - 1].to, value: value, kind: Kind.Digits }) }
+            k = j
+            continue
+        }
+        // Google and Facebook put `G-` and `FB-` in front, and ask for the digits only.
+        if k + 1 < all.len and (t.slice(p.from, p.to) == "G" or t.slice(p.from, p.to) == "FB") and joint(t, p, all[k + 1]) == 2 and is_digits(all[k + 1].kind) {
+            let q = all[k + 1]
+            if q.to - q.from >= 5 and q.to - q.from <= 8 { out.push(Candidate { from: p.from, to: q.to, value: t.slice(q.from, q.to), kind: Kind.Digits }) }
+            k += 2
+            continue
+        }
+        // Pieces that belong together, such as `482 913`, `7K2-94Q` or a phone number.
+        var j = k + 1
+        var dashed = false
+        var spaced = false
+        if is_digits(p.kind) or is_mixed(p.kind) or is_caps(p.kind) {
+            while j < all.len {
+                let how = joint(t, all[j - 1], all[j])
+                let q = all[j].kind
+                if how == 0 or not (is_digits(q) or is_mixed(q) or how == 2 and is_caps(q)) or how == 1 and is_caps(all[j - 1].kind) { break }
+                if how == 2 { dashed = true } else { spaced = true }
+                j += 1
+            }
+        }
+        if j == k + 1 {
+            out.push(Candidate { from: p.from, to: p.to, value: t.slice(p.from, p.to), kind: p.kind })
+            k = j
+            continue
+        }
+        var value = ""
+        var even = true
+        var digits = true
+        var every = true
+        for x in k..j {
+            let q = all[x]
+            value += t.slice(q.from, q.to)
+            if q.to - q.from != size { even = false }
+            if not is_digits(q.kind) { digits = false }
+            if is_caps(q.kind) { every = false }
+        }
+        let years = size == 4 and digits and (value.starts_with("20") or value.starts_with("19")) and dashed
+        let date = size == 2 and dashed
+        if even and value.len >= 6 and value.len <= 10 and not years and not date and (digits or every or dashed and not spaced) {
+            out.push(Candidate { from: p.from, to: all[j - 1].to, value: value, kind: if digits { Kind.Digits } else if every or value != t.slice(p.from, all[j - 1].to) and has_digit(value) { Kind.Mixed } else { Kind.Caps } })
+        } else if not even and not dashed and letters.at(t, p.from - 1) != 43 and letters.at(t, p.from - 1) != 40 {
+            // Only a space: a long number next to a short one, as in `482913 10 minutes`.
+            for x in k..j {
+                let q = all[x]
+                if q.to - q.from >= 5 { out.push(Candidate { from: q.from, to: q.to, value: t.slice(q.from, q.to), kind: q.kind }) }
+            }
+        }
+        k = j
+    }
+    return out
+}
+fn has_digit(t: Text) -> Bool {
+    for i in 0..t.len { if letters.digit(t.byte(i)) { return true } }
+    return false
+}
+
+fn any_at(t: Text, i: Int, list: List[Text]) -> Bool {
+    for w in list { if letters.starts(t, i, w) { return true } }
+    return false
+}
+fn any_before(t: Text, i: Int, list: List[Text]) -> Bool {
+    for w in list { if letters.starts(t, i - w.len, w) { return true } }
+    return false
+}
+// Money, addresses of pages, parts of longer numbers, hidden card numbers and postcodes. `low` is the same text in small letters.
+fn is_something_else(t: Text, low: Text, c: Candidate) -> Bool {
+    var a = c.from
+    while a > 0 and t.byte(a - 1) > 32 and t.byte(a - 1) < 128 and c.from - a < 200 { a -= 1 }
+    var b = c.to
+    while b < t.len and t.byte(b) > 32 and t.byte(b) < 128 and b - c.to < 200 { b += 1 }
+    let around = low.slice(a, c.from) + " " + low.slice(c.to, b)
+    for w in ["://", "www.", "@", "=", "/", "_", "\\", "%", "*", "#", "$", "+", "~"] { if around.contains(w) { return true } }
+    let before = letters.at(t, c.from - 1)
+    let after = letters.at(t, c.to)
+    if (before == 46 or before == 44 or before == 58) and letters.digit(letters.at(t, c.from - 2)) { return true }
+    if (after == 46 or after == 44 or after == 58) and letters.digit(letters.at(t, c.to + 1)) { return true }
+    if (before == 45 or after == 45) and (letters.word(letters.at(t, c.from - 2)) and before == 45 or letters.word(letters.at(t, c.to + 1)) and after == 45) { return true }
+    let from = if before == 32 { c.from - 1 } else { c.from }
+    let to = if after == 32 { c.to + 1 } else { c.to }
+    if any_before(low, from, ["€", "£", "¥", "₹", "₩", "₽", "₺", "$", "•", "●", "usd", "eur", "gbp", "xxxx", "no.", "nr.", "nº", "n°", "№"]) { return true }
+    if any_at(low, to, ["€", "£", "¥", "₹", "₩", "₽", "₺", "$", "%", "usd", "eur", "gbp", "kr ", "kr.", "zł", "pln", "tl ", "円", "元", "원", "руб", "грн", "年", "년", "km", "kg", "mb", "gb", "kb", "px", "号", "人"]) { return true }
+    // `TX 78701`
+    if is_digits(c.kind) and c.value.len == 5 and before == 32 and letters.upper(letters.at(t, c.from - 2)) and letters.upper(letters.at(t, c.from - 3)) and not letters.word(letters.at(t, c.from - 4)) { return true }
+    return false
+}
+
+// Points
+// ------
+
+fn alone(t: Text, c: Candidate) -> Bool {
+    var a = c.from
+    while a > 0 and t.byte(a - 1) != 10 { a -= 1 }
+    var b = c.to
+    while b < t.len and t.byte(b) != 10 { b += 1 }
+    return t.slice(a, c.from).trim() == "" and t.slice(c.to, b).trim() == ""
+}
+fn before_points(gap: Int) -> Int = if gap <= 30 { 5 } else if gap <= 44 { 4 } else if gap <= 140 { 3 } else if gap <= 420 { 2 } else { 0 }
+fn after_points(gap: Int) -> Int = if gap <= 26 { 5 } else if gap <= 90 { 3 } else if gap <= 240 { 1 } else { 0 }
+
+fn points(t: Text, c: Candidate, good: List[Mark], bare: List[Mark], other: List[Mark], subject: Int) -> Int {
+    let lone = alone(t, c)
+    var best = 0
+    var gap = 100000
+    var last = -1
+    for m in good {
+        // The subject and the text are apart, so a name in one says less about a number in the other.
+        let apart = if m.from < subject and c.from >= subject or m.from >= subject and c.from < subject { 1 } else { 0 }
+        if m.to <= c.from {
+            let p = before_points(c.from - m.to) + m.points - apart
+            if p > best { best = p }
+            if m.to > last { last = m.to }
+            if c.from - m.to < gap { gap = c.from - m.to }
+        } else if m.from >= c.to {
+            let between = t.slice(c.to, m.from)
+            let same = not between.contains("\n")
+            // A name in the next sentence is about something else.
+            if between.contains(". ") or between.contains("? ") or between.contains("! ") { continue }
+            let p = after_points(m.from - c.to) + m.points - apart - if same { 0 } else { 2 }
+            if p > best { best = p }
+            if same and m.from - c.to < gap { gap = m.from - c.to }
+        }
+    }
+    if lone and best < 2 {
+        for m in bare { if m.to <= c.from and c.from - m.to <= 240 or m.from >= c.to and m.from - c.to <= 240 { best = 2 } }
+    }
+    if best <= 0 { return 0 }
+    for o in other {
+        if o.to <= c.from and o.from >= last and c.from - o.to <= 44 {
+            let between = t.slice(o.to, c.from)
+            if not between.contains("\n") or lone and between.trim() == "" { return 0 }
+        }
+        if o.from >= c.to and o.from - c.to <= 2 and not t.slice(c.to, o.from).contains("\n") { return 0 }
+    }
+    let n = c.value.len
+    var p = best + (if lone { 3 } else { 0 }) + (if c.from < subject { 1 } else { 0 })
+    if is_digits(c.kind) {
+        if n < 4 or n > 10 { return 0 }
+        p += if n == 6 { 2 } else if n <= 8 { 1 } else { 0 }
+        if n == 4 and (c.value.starts_with("19") or c.value.starts_with("20")) { p -= if gap <= 6 or lone { 0 } else { 6 } }
+        // `4821 Maple Street`
+        if n <= 5 and gap > 14 and not lone and letters.at(t, c.to) == 32 and letters.upper(letters.at(t, c.to + 1)) and letters.lower(letters.at(t, c.to + 2)) { p -= 3 }
+    } else if is_mixed(c.kind) {
+        if n < 5 or n > 10 { return 0 }
+        p += 1
+        if gap > 44 and not lone { p -= 3 }
+    } else if is_small(c.kind) {
+        if n < 6 or n > 10 or gap > 44 and not lone { return 0 }
+    } else if is_caps(c.kind) {
+        if n < 6 or n > 10 or not lone and gap > 3 { return 0 }
+    } else { return 0 }
+    return p
+}
+
+// How long a code works
+// ---------------------
+
+fn minutes(low: Text, all: List[Piece]) -> Int {
+    var hours = 0
+    for p in all {
+        if not is_digits(p.kind) or p.to - p.from > 2 { continue }
+        let n = low.slice(p.from, p.to).parse_int() catch why { 0 }
+        let k = if letters.at(low, p.to) == 32 or letters.at(low, p.to) == 45 { p.to + 1 } else if letters.starts(low, p.to, HARD_SPACE) { p.to + 2 } else { p.to }
+        if n >= 1 and n <= 90 and any_at(low, k, words.MINUTES.split("\n")) { return n }
+        if n >= 1 and n <= 72 and hours == 0 and any_at(low, k, words.HOURS.split("\n")) { hours = n }
+    }
+    return hours * 60
+}
+
+// `@shop.example #482913`, which names the site itself.
+fn bound(t: Text) -> Code? {
+    for line in t.split("\n") {
+        let l = line.trim()
+        if not l.starts_with("@") { continue }
+        let parts = l.split(" ")
+        if parts.len < 2 or not parts[1].starts_with("#") { continue }
+        let site = letters.fold(parts[0].slice(1, parts[0].len))
+        let value = parts[1].slice(1, parts[1].len)
+        var good = value.len >= 4 and value.len <= 10 and has_digit(value)
+        for i in 0..value.len { if not letters.word(value.byte(i)) { good = false } }
+        if good and sender.is_domain(site) { return Option.Some(Code { value: value, site: site, minutes: 0 }) }
+    }
+    return Option.None
+}
+
+pub fn find(subject: Text, body: Text) -> Code? {
+    let top = letters.first(subject.trim(), 400).split("\n").join(" ") + "\n\n"
+    let t = top + letters.first(body, 20000)
+    let low = letters.fold(t)
+    let all = pieces(t)
+    match bound(t) {
+        Some(c) => { return Option.Some(Code { value: c.value, site: c.site, minutes: minutes(low, all) }) }
+        None => {}
+    }
+    var other: List[Mark] = []
+    add_marks(low, words.OTHER, 0, var other)
+    var good: List[Mark] = []
+    add_marks(low, words.STRONG, 0, var good)
+    var bare: List[Mark] = []
+    if has_any(low, words.SIGNING) {
+        // A weaker name counts in full when the message also has a clear one.
+        // In a sale, the same words ask for a discount code.
+        let sale = has_any(low, words.SALE)
+        let weak = if good.len > 0 { 0 } else { -1 }
+        if sale { add_marks(low, words.TYPE, 0, var other) } else {
+            add_marks(low, words.TYPE, 0, var good)
+            add_marks(low, words.SOFT, weak, var good)
+        }
+        add_marks(low, words.BARE, 0, var bare)
+        bare = clear_of(bare, other)
+    }
+    let travel = has_any(low, words.TRAVEL)
+    let meeting = has_any(low, words.MEETING)
+    let payment = has_any(low, words.PAYMENT)
+    var kept: List[Mark] = []
+    for m in good {
+        let name = low.slice(m.from, m.to)
+        if travel and names_in(name, words.TRAVEL_CODE) or meeting and names_in(name, words.MEETING_CODE) or payment and names_in(name, words.PAYMENT_CODE) { other.push(m) } else { kept.push(m) }
+    }
+    good = clear_of(kept, other)
+    if good.len == 0 and bare.len == 0 { return Option.None }
+
+    var seen: List[Scored] = []
+    for c in candidates(t, all) {
+        if is_something_else(t, low, c) { continue }
+        let p = points(t, c, good, bare, other, top.len)
+        if p <= 0 { continue }
+        var known = false
+        for i in 0..seen.len {
+            if seen[i].value == c.value {
+                // The same code twice is a good sign, once.
+                seen[i] = Scored { value: c.value, points: (if p > seen[i].points { p } else { seen[i].points }) + 1 }
+                known = true
+            }
+        }
+        if not known { seen.push(Scored { value: c.value, points: p }) }
+    }
+    var best = Scored { value: "", points: 0 }
+    var second = 0
+    for s in seen {
+        if s.points > best.points { second = best.points; best = s } else if s.points > second { second = s.points }
+    }
+    if best.points < ENOUGH or best.points - second < LEAD { return Option.None }
+    return Option.Some(Code { value: best.value, site: "", minutes: minutes(low, all) })
+}

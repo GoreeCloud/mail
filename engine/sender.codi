@@ -1,0 +1,165 @@
+// Decides whether the person or company a message shows as its sender is proven.
+// It reads what my own mail provider wrote about the message, and believes nobody else.
+// SPDX-License-Identifier: Apache-2.0
+use letters
+
+pub enum Trust { Proven, Failed, Unproven, Unchecked }
+pub struct Sender { pub trust: Trust, pub domain: Text, pub reason: Text }
+
+struct Field { name: Text, value: Text }
+
+// The fields of a message's head, in order. A field that goes on over several lines becomes one.
+fn fields(head: Text) -> List[Field] {
+    var out: List[Field] = []
+    for raw in head.split("\n") {
+        let line = if raw.ends_with("\r") { raw.slice(0, raw.len - 1) } else { raw }
+        if line == "" { break }
+        let c = line.byte(0)
+        if c == 32 or c == 9 {
+            if out.len > 0 {
+                let l = out.len - 1
+                out[l] = Field { name: out[l].name, value: "{out[l].value} {line.trim()}" }
+            }
+            continue
+        }
+        let colon = line.find(":")
+        if colon > 0 { out.push(Field { name: letters.fold(line.slice(0, colon).trim()), value: line.slice(colon + 1, line.len).trim() }) }
+    }
+    return out
+}
+
+// Takes out comments in brackets and what stands in quotes, because a sender can choose both.
+// Fails when a bracket or quote never ends, so half of a comment is never read as a result.
+fn plain(t: Text) -> Text! {
+    var out = ""
+    var from = 0
+    var deep = 0
+    var quoted = false
+    var i = 0
+    while i < t.len {
+        let c = t.byte(i)
+        if c == 92 and (quoted or deep > 0) { i += 2; continue }
+        if quoted {
+            if c == 34 { quoted = false; from = i + 1 }
+        } else if c == 40 {
+            if deep == 0 { out += t.slice(from, i) + " " }
+            deep += 1
+        } else if deep > 0 {
+            if c == 41 { deep -= 1; from = i + 1 }
+        } else if c == 34 {
+            out += t.slice(from, i) + "\""
+            quoted = true
+        }
+        i += 1
+    }
+    if quoted or deep > 0 { fail "a bracket or quote never ends" }
+    return out + t.slice(from, t.len)
+}
+
+pub fn is_domain(d: Text) -> Bool {
+    if d.len < 4 or d.len > 253 or not d.contains(".") { return false }
+    for part in d.split(".") {
+        if part == "" or part.len > 63 or part.starts_with("-") or part.ends_with("-") { return false }
+        for i in 0..part.len {
+            let c = part.byte(i)
+            if not letters.word(c) and c != 45 { return false }
+        }
+    }
+    return true
+}
+// `mail.bank.example` belongs to `bank.example`.
+pub fn within(d: Text, parent: Text) -> Bool = d == parent or is_domain(parent) and d.ends_with(".{parent}")
+
+// The domain of the one address in a From field.
+fn from_domain(value: Text) -> Text! {
+    let v = try plain(value)
+    let open = v.find("<")
+    var address = v.trim()
+    if open >= 0 {
+        let close = v.find(">")
+        let after = v.slice(open + 1, v.len)
+        if close < open or after.contains("<") or v.slice(close + 1, v.len).trim() != "" or v.slice(0, open).contains(",") { fail "more than one address" }
+        address = v.slice(open + 1, close).trim()
+    }
+    let parts = address.split("@")
+    if parts.len != 2 or parts[0] == "" { fail "no single address" }
+    let d = letters.fold(parts[1])
+    if not is_domain(d) { fail "an unusual domain" }
+    return d
+}
+
+// A domain that the shown name claims, as in `"help@bank.example" <x@elsewhere.example>`, or an empty text.
+fn claimed(name: Text) -> Text {
+    let n = letters.fold(name)
+    let a = n.find("@")
+    if a < 0 { return "" }
+    var k = a + 1
+    while letters.word(letters.at(n, k)) or letters.at(n, k) == 45 or letters.at(n, k) == 46 { k += 1 }
+    var d = n.slice(a + 1, k)
+    while d.ends_with(".") { d = d.slice(0, d.len - 1) }
+    return if is_domain(d) { d } else { "" }
+}
+
+// The value of `key=` in one part of a result, or an empty text.
+fn property(words: List[Text], key: Text) -> Text {
+    for w in words { if w.starts_with("{key}=") { return w.slice(key.len + 1, w.len) } }
+    return ""
+}
+fn domain_of(address: Text) -> Text {
+    let parts = address.split("@")
+    return parts[parts.len - 1]
+}
+
+fn judge(results: Text, domain: Text) -> Sender {
+    let text = plain(results) catch why { return Sender { trust: Trust.Unproven, domain: domain, reason: "unreadable" } }
+    var dmarc = ""
+    var aligned = false
+    var signed = false
+    var first = true
+    for part in letters.fold(text).split(";") {
+        // The first part names the provider.
+        if first { first = false; continue }
+        var words: List[Text] = []
+        for w in part.split(" ") { if w.trim() != "" { words.push(w.trim()) } }
+        if words.len == 0 { continue }
+        let m = words[0]
+        if m.starts_with("dmarc=") {
+            let r = m.slice(6, m.len)
+            // Two answers that differ are no answer.
+            dmarc = if dmarc == "" or dmarc == r { r } else { "fail" }
+            aligned = property(words, "header.from") == domain
+        } else if m == "dkim=pass" {
+            let d = property(words, "header.d")
+            let by = if d != "" { d } else { domain_of(property(words, "header.i")) }
+            if within(domain, by) { signed = true }
+        } else if m == "spf=pass" and domain_of(property(words, "smtp.mailfrom")) == domain { signed = true }
+    }
+    if dmarc == "pass" and aligned { return Sender { trust: Trust.Proven, domain: domain, reason: "proven" } }
+    if dmarc == "pass" { return Sender { trust: Trust.Failed, domain: domain, reason: "other_domain" } }
+    if dmarc == "fail" or dmarc == "permerror" { return Sender { trust: Trust.Failed, domain: domain, reason: "failed" } }
+    if signed and dmarc != "temperror" { return Sender { trust: Trust.Proven, domain: domain, reason: "proven" } }
+    return Sender { trust: Trust.Unproven, domain: domain, reason: "unproven" }
+}
+
+// `provider` is the name my mail provider signs its results with, such as `mx.google.com`. It is empty for a provider that gives none.
+// `name` is the shown name, already decoded.
+pub fn check(provider: Text, head: Text, name: Text) -> Sender {
+    let list = fields(head)
+    var from: List[Text] = []
+    for f in list { if f.name == "from" { from.push(f.value) } }
+    if from.len != 1 { return Sender { trust: Trust.Failed, domain: "", reason: "no_single_sender" } }
+    let domain = from_domain(from[0]) catch why { return Sender { trust: Trust.Failed, domain: "", reason: "no_single_sender" } }
+    let says = claimed(name)
+    if says != "" and not within(says, domain) and not within(domain, says) { return Sender { trust: Trust.Failed, domain: domain, reason: "name_claims_other" } }
+    if provider.trim() == "" { return Sender { trust: Trust.Unchecked, domain: domain, reason: "unchecked" } }
+    let me = letters.fold(provider.trim())
+    for f in list {
+        if f.name != "authentication-results" { continue }
+        let v = letters.fold(f.value)
+        var k = 0
+        while k < v.len and not letters.space(v.byte(k)) and v.byte(k) != 59 { k += 1 }
+        // My provider writes above everything it received, so only the first one with its name is its own.
+        if v.slice(0, k) == me { return judge(f.value, domain) }
+    }
+    return Sender { trust: Trust.Unproven, domain: domain, reason: "unproven" }
+}

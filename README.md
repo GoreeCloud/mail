@@ -8,7 +8,7 @@ A private, self-hosted email app for a household, on Linux, Android and the web.
 
 It is free and open source. There are no ads, trackers or paid features.
 
-> **Planning.** This repository holds documents and artwork only. There is no application code, build or release yet.
+> **Early development.** The [code engine](docs/CODE-ENGINE.md) exists and is tested on Linux and WebAssembly. There is no app, service, build or release yet.
 
 ## What will set it apart
 
@@ -38,6 +38,7 @@ The reasons are in [Architecture](docs/ARCHITECTURE.md).
 - [Roadmap](docs/ROADMAP.md)
 - [Planned features](docs/PLANNED%20FEATURES.md) and [implemented features](docs/IMPLEMENTED%20FEATURES.md)
 - [Competitive objectives](docs/COMPETITIVE-OBJECTIVES.md) and [objectives](docs/OBJECTIVES.md)
+- [Code engine](docs/CODE-ENGINE.md)
 - [Integrations](docs/INTEGRATIONS.md)
 - [Security and privacy](SECURITY.md)
 - [Changelogs](docs/CHANGELOGS.md)
@@ -52,7 +53,7 @@ You will run Mail on your own server, with your own accounts and developer crede
 
 | Document control | Value |
 | --- | --- |
-| Status | Planning |
-| Internal document revision | rev.1 |
+| Status | Early development |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T20:19:59+00:00 |
+| Last edited | 2026-12-24T22:45:28+00:00 |

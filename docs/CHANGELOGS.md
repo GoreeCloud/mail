@@ -4,6 +4,8 @@
 
 **2026-12-24**
 
+- Code engine added: finds sign-in codes, proves senders and holds codes back. Development only, see [Code engine](CODE-ENGINE.md).
+- The look of the first screens, all four icon versions and Gmail as the first provider were approved.
 - Repository created with the plan. No code, build or release.
 - Icon chosen: Sealed, a closed envelope with a checked seal.
 - Tagline: “Mail that gets to the point.”
@@ -12,6 +14,6 @@
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T20:19:59+00:00 |
+| Last edited | 2026-12-24T22:45:28+00:00 |
