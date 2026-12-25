@@ -4,6 +4,7 @@
 
 **2026-12-25**
 
+- Code engine: codes in capital and small letters are found behind a label, and two more spellings of the word for a code are known. A third exam found 74.3% of codes because of such codes. A fourth, with five new projects and number codes, found 99.0%. Every stamp was right in both.
 - Parser chosen after a test with hostile messages: mail-parser, in a separate program with fixed limits. The plan to connect it through Codi's C interface was wrong and is corrected.
 - Threat model written. Five more competitors studied.
 
@@ -26,6 +27,6 @@
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.7 |
+| Internal document revision | rev.8 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T02:06:09+00:00 |
+| Last edited | 2026-12-25T16:01:40+00:00 |

@@ -54,14 +54,16 @@ ok(len(SETS[0][1]) >= 600, 'at least 600 messages', len(SETS[0][1]))
 if '--others' in sys.argv:
     import others
     for title, names in (('seen', others.SEEN), ('unseen', others.UNSEEN)):
-        if not names: continue
+        home = Path(sys.argv[sys.argv.index('--others') + 1]); names = [x for x in names if x not in others.PACKS or (home/x).exists() or print(f'  {x}: not downloaded, see tests/fetch-packs.py')]
         n = collections.Counter(); langs = set()
-        for name, set_ in others.make(sys.argv[sys.argv.index('--others') + 1], names).items():
-            ok(len(set_) > 10, f'{name}: has messages', len(set_))
+        for name, set_ in others.make(home, names).items():
+            before = n.copy()
+            ok(len(set_) > 3, f'{name}: has messages', len(set_))
             for lang, group, s, t, want in set_: got = read(good, s, t); everything.append([HOST, good, 'Service', s, t, got]); code = got['code']; n['right' if want and code == want else 'missed' if want and not code else 'wrong' if code else 'nothing'] += 1; langs.add(lang)
+            own = n - before; print(f"  {name}: {own['right']} of {own['right'] + own['missed']} codes found, {own['wrong']} wrong, {own['nothing']} silent")
         precise = n['right'] / max(1, n['right'] + n['wrong']); found = n['right'] / max(1, n['right'] + n['missed'])
         print(f"By others, {title}: {n.total()} messages in {len(langs)} languages. {n['right'] + n['wrong']} stamps offered, {precise:.1%} right. {found:.1%} of {n['right'] + n['missed']} real codes found. {n['nothing']} without a code stayed silent.")
-        ok(precise >= .98, f'by others, {title}: at least 98% of stamps are right', precise); ok(found >= (.95 if title == 'seen' else .93), f'by others, {title}: no fewer codes are found than before', found)
+        ok(precise >= .98, f'by others, {title}: at least 98% of stamps are right', precise); ok(found >= .95, f'by others, {title}: at least 95% of codes are found', found)
 
 # Senders. The same message each time; only the head changes.
 S, B = 'Your sign-in code', 'Your verification code is 482913. It expires in 10 minutes.'
@@ -126,7 +128,11 @@ for s, t, want, what in (('Code', 'Your verification code is 482913 10 minutes',
 for s, t, want, what in (('Your sign-in code', 'Use this code to sign in:\n\nRWTK-52H7\n\nIt expires in 10 minutes.', 'RWTK-52H7', 'letters and digits with a dash'), ('Kiln confirmation code: 482-913', 'Please use the code below.\n482-913\nThank you.', '482-913', 'a dash in the subject and in the text'),
     ('Confirmation code: 482913', 'Please use the code below.\n482-913', '482913', 'the same code with and without a dash'), ('Your sign-in code', 'Verification code: 482 913', '482913', 'a space'), ('Your code', 'Your verification code is G-482913', '482913', '`G-` is not part of the code'),
     ('Your temporary login code', 'Log in to Kiln\nT4mxru\nSign in with a link\nNever share this code.', 'T4mxru', 'capital and small letters on a line of their own'), ('Your temporary login code', 'Log in to Kiln with T4mxru today.', '', 'the same inside a sentence'),
-    ('Your temporary login code', 'Never share this code.\nMcKinley\nKiln Team', '', 'a name on a line of its own'), ('Your new iPhone17', 'Never share this with anyone.\niPhone17\nSee you soon.', '', 'a product on a line of its own'), ('Sign-in code', 'Call 512-555-0142 for help.', '', 'a phone number')):
+    ('Your temporary login code', 'Never share this code.\nMcKinley\nKiln Team', '', 'a name on a line of its own'), ('Your new iPhone17', 'Never share this with anyone.\niPhone17\nSee you soon.', '', 'a product on a line of its own'), ('Sign-in code', 'Call 512-555-0142 for help.', '', 'a phone number'),
+    ('Verify your account', 'Verification code: aK3mQ9xTz4\nContinue on the page.', 'aK3mQ9xTz4', 'capital and small letters behind a colon'), ('Dein Zugang', 'Zum Anmelden bitte eingeben.\nBestätigungscode: hT4xWq', 'hT4xWq', 'the same in German'), ('Iniciar sesión', 'Código de verificación: Rm7kPz', 'Rm7kPz', 'the same, with words between'), ('ログイン', '認証コード：Zk4mTq', 'Zk4mTq', 'the same in Japanese'),
+    ('Sign in', 'Verification code: aQmTzKrW', 'aQmTzKrW', 'letters only that change often'), ('Your sign-in code', 'Use this:\nqWmTzK\nIt works once.', 'qWmTzK', 'the same on a line of its own'), ('Prijava', 'Kontrolni kôd: gkMkkeCFY6', 'gkMkkeCFY6', 'a Croatian spelling'), ('Пријава на налог', 'Кôд за потврђивање: GSpBEoC2sr', 'GSpBEoC2sr', 'a Serbian spelling'), ('เข้าสู่ระบบ', 'รหัส: k3n7sg', 'k3n7sg', 'small letters and digits behind a colon'),
+    ('Sign in', 'Verification code: McKinley', '', 'a name behind a colon'), ('Sign in', 'Verification code: YouTube', '', 'a site behind a colon'), ('Sign in', 'Your code: iPhone15 and more', '', 'a product inside a line'),
+    ('Sign in', 'Verification code: see kLmN4pQr below in the app', '', 'the same in the middle of a line'), ('Weekly call', 'Join the meeting\nMeeting ID: 812 3456 7890\nPasscode: aB3xYz', '', 'the passcode of a meeting'), ('New sign-in', 'Your verification code is 482913.\nDevice: iPhone15\nUsername: aK3mQ9xT', '482913', 'a device and a name below the code'), ('Verify your account', 'Enter your verification code on the page.\nUsername: aK3mQ9xT', '', 'a name on the next line'), ('Sign in', 'Verification code for: Maya82', '', 'a name with a number'), ('Sign in to save', 'Voucher code: aB3xYzQ4', '', 'a voucher'), ('Sign in to your account', 'Tracking code: aB3xYzQ4', '', 'a parcel'), ('Sign in', 'Invite code: hT4xWqLp', '', 'an invitation'), ('Your licence', 'Sign in to download it.\nLicence key code: hT4xWqLp', '', 'a licence')):
     g = read(h(d), s, t); ok(g['code'] == want, what, g); everything.append([HOST, h(d), 'Service', s, t, g])
 
 # Every word in the lists does its job.

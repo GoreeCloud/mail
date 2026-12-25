@@ -221,6 +221,24 @@ fn has_digit(t: Text) -> Bool {
     return false
 }
 
+// Capital and small letters that change more often than in a name, as in `aBcDeF` but not in `McKinley` or `YouTube`.
+fn odd(t: Text) -> Bool {
+    var turns = 0
+    for i in 1..t.len { if letters.lower(t.byte(i - 1)) and letters.upper(t.byte(i)) { turns += 1 } }
+    return turns >= 2
+}
+// A name with a number behind it, as in `iPhone15` or `Maya82`.
+fn numbered(t: Text) -> Bool {
+    var k = t.len
+    while k > 0 and letters.digit(t.byte(k - 1)) { k -= 1 }
+    return k < t.len and not has_digit(t.slice(0, k)) and not odd(t)
+}
+// Whether one of these names stands earlier on the same line.
+fn labelled(t: Text, i: Int, names: List[Mark]) -> Bool {
+    for m in names { if m.to <= i and i - m.to <= 60 and not t.slice(m.to, i).contains("\n") { return true } }
+    return false
+}
+
 fn any_at(t: Text, i: Int, list: List[Text]) -> Bool {
     for w in list { if letters.starts(t, i, w) { return true } }
     return false
@@ -378,11 +396,17 @@ fn points(t: Text, low: Text, c: Candidate, good: List[Mark], bare: List[Mark], 
         if gap > 44 and not lone { p -= 3 }
     } else if is_small(c.kind) {
         if n < 6 or n > 10 or gap > 44 and not lone { return 0 }
+        // `รหัส: k3n7sg`, at the end of its line.
+        if not lone and closes(t, c) and introduced(t, c.from) and (labelled(t, c.from, good) or labelled(t, c.from, bare)) { p += 1 }
     } else if is_caps(c.kind) {
         if n < 6 or n > 10 or not lone and gap > 3 { return 0 }
-    } else if not lone or n < 5 or n > 10 or not has_digit(c.bare) {
-        // Capital and small letters together, as in `K4tdxu`, are a code only with a digit and on a line of their own.
+    } else if n < 5 or n > 10 or not has_digit(c.bare) and (n < 6 or not odd(c.bare)) {
+        // Capital and small letters together, as in `K4tdxu`, are a code only with a digit, or when they change often.
         return 0
+    } else if not lone {
+        // Inside a line they have to be its end, right behind a colon, as in `Verification code: K4tdxu`.
+        if numbered(c.bare) or not closes(t, c) or not introduced(t, c.from) or not labelled(t, c.from, good) and not labelled(t, c.from, bare) { return 0 }
+        p += 1
     }
     return p
 }
@@ -440,7 +464,7 @@ pub fn find(subject: Text, body: Text) -> Code? {
     var list: List[Candidate] = []
     for c in candidates(t, all) {
         let n = c.bare.len
-        if n < 4 or n > 10 or not is_caps(c.kind) and not has_digit(c.bare) { continue }
+        if n < 4 or n > 10 or not is_caps(c.kind) and not has_digit(c.bare) and not odd(c.bare) { continue }
         if not is_something_else(t, low, c) { list.push(c) }
     }
     if list.len == 0 { return Option.None }
