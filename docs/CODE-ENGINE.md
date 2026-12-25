@@ -108,7 +108,7 @@ No code was offered in 1,120 messages from 28 kinds of failed sender.
 | --- | --- |
 | Linux | 100% of the numbers above. The slowest message took under 3 ms, and one of 3 MB about 150 ms, because only the first 20,000 bytes are read |
 | Web | The same answer as Linux for every message |
-| Android | The same answer as Linux for 4,926 messages, those by others included, through the Kotlin interface and also from four threads. On a phone with Android 17, half took under 0.6 ms, 99 of 100 under 4.8 ms and the slowest 9 ms |
+| Android | The same answer as Linux for 4,926 messages, those by others included, through the Kotlin interface and also from four threads. On a phone with Android 17, half took under 0.6 ms, 99 of 100 under 4.9 ms and the slowest 24 ms |
 
 The Android test runs by hand with `tests/android.py`, because GitHub has no phone. It installs nothing.
 
