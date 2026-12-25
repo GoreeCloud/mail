@@ -54,6 +54,7 @@ ok(len(SETS[0][1]) >= 600, 'at least 600 messages', len(SETS[0][1]))
 if '--others' in sys.argv:
     import others
     for title, names in (('seen', others.SEEN), ('unseen', others.UNSEEN)):
+        if not names: continue
         n = collections.Counter(); langs = set()
         for name, set_ in others.make(sys.argv[sys.argv.index('--others') + 1], names).items():
             ok(len(set_) > 10, f'{name}: has messages', len(set_))

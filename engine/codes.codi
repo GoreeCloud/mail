@@ -276,6 +276,23 @@ fn introduced(t: Text, i: Int) -> Bool {
     while k >= 0 and letters.space(t.byte(k)) { k -= 1 }
     return letters.at(t, k) == 58 or letters.starts(t, k - 2, "：")
 }
+// Whether word and number share brackets, as in `(Code TX8HP8)`. A few letters may stand in front, such as an article.
+fn bracketed(t: Text, m: Mark, c: Candidate) -> Bool {
+    if letters.at(t, c.to) != 41 and not letters.starts(t, c.to, "）") { return false }
+    var k = m.from - 1
+    while k >= 0 and m.from - k <= 6 {
+        if t.byte(k) == 40 or letters.starts(t, k - 2, "（") { return true }
+        if t.byte(k) == 32 { return false }
+        k -= 1
+    }
+    return false
+}
+// Whether the number closes its line, as in `Use this code to verify it X3RAYB`.
+fn closes(t: Text, c: Candidate) -> Bool {
+    var k = c.to
+    while k < t.len and (t.byte(k) == 46 or t.byte(k) == 33 or t.byte(k) == 32 or t.byte(k) == 13) { k += 1 }
+    return k >= t.len or t.byte(k) == 10
+}
 // What the message is about, as far as the bare word for a code needs to know.
 struct About { signing: Bool, things: Bool, lines: Int, subject: Int }
 
@@ -291,6 +308,12 @@ fn layout(t: Text, c: Candidate, lone: Bool, bare: List[Mark], twice: Bool, abou
             if lone and below(t, m.to, c.from) { p = if about.signing { 3 } else if not about.things and about.lines == 1 and c.bare.len >= 6 { 2 } else { 0 } }
             if about.signing and gap <= 4 and plain_code(t, m) and not t.slice(m.to, c.from).contains("\n") { p = 5 }
             if about.signing and lone and gap <= 240 and p < 2 { p = 2 }
+            if not about.things and gap <= 4 and bracketed(t, m, c) { p = 5 }
+            // Here the word may also be part of a longer one, as in `verifiseringskoden`.
+            if about.signing and not lone and p < 5 and gap <= 120 and c.bare.len >= 6 and closes(t, c) and (plain_code(t, m) or letter_before(t, m.from)) {
+                let between = t.slice(m.to, c.from)
+                if not between.contains("\n") and not between.contains(". ") { p = 5 }
+            }
         } else if m.from >= c.to and about.signing {
             let gap = m.from - c.to
             if lone and gap <= 240 and introduced(t, c.from) { p = 2 }
@@ -332,7 +355,7 @@ fn points(t: Text, low: Text, c: Candidate, good: List[Mark], bare: List[Mark], 
     if l.points > best { best = l.points }
     if l.points > 0 and l.to > last { last = l.to }
     if l.to >= 0 and l.points > 0 and c.from - l.to < gap { gap = c.from - l.to }
-    if l.points == 4 and gap > 40 { gap = 40 }
+    if l.points >= 4 and gap > 40 { gap = 40 }
     if best <= 0 { return 0 }
     for o in other {
         if o.to <= c.from and o.from >= last and c.from - o.to <= 44 {
@@ -426,7 +449,7 @@ pub fn find(subject: Text, body: Text) -> Code? {
     var good: List[Mark] = []
     add_marks(low, words.STRONG, 0, var good)
     var bare: List[Mark] = []
-    let signing = has_start(low, words.SIGNING)
+    let signing = has_start(low, words.SIGNING) or has_start(low, words.CONFIRM) and not inside_any(low, words.THINGS)
     if signing {
         // A weaker name counts in full when the message also has a clear one.
         // In a sale, the same words ask for a discount code.
@@ -441,7 +464,7 @@ pub fn find(subject: Text, body: Text) -> Code? {
     add_marks(low, words.BARE_WORD, 0, var bare)
     bare = clear_of(bare, other)
     let travel = has_any(low, words.TRAVEL)
-    let meeting = has_any(low, words.MEETING)
+    let meeting = has_start(low, words.MEETING)
     let payment = has_any(low, words.PAYMENT)
     var kept: List[Mark] = []
     for m in good {

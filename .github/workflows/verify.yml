@@ -36,3 +36,6 @@ jobs:
       - run: python3 tests/engine.py --others "$RUNNER_TEMP/others"
         env:
           CODI: ${{ github.workspace }}/codi/target/release/codi
+      - run: python3 tests/organize.py
+        env:
+          CODI: ${{ github.workspace }}/codi/target/release/codi

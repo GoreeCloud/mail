@@ -1,8 +1,11 @@
-// The part of GoreeCloud Mail that every app shares: sign-in codes and proof of the sender.
+// The part of GoreeCloud Mail that every app shares: sign-in codes, proof of the sender, and filtering, sorting, grouping and snoozing.
 // One source for the service, Android, Linux and the web. It needs no permission: no files, no network, no clock.
 // SPDX-License-Identifier: Apache-2.0
+use arrange
 use codes
+use filters
 use sender
+use snooze
 
 struct Message { value: Text, held: Bool, site: Text, minutes: Int, trust: Text, why: Text }
 
@@ -30,3 +33,35 @@ export fn Message.reason(m: Message) -> Text = m.why
 export fn Message.site(m: Message) -> Text = m.site
 // How long the code works from when it was sent, or 0 if the message does not say.
 export fn Message.minutes(m: Message) -> Int = m.minutes
+
+// A list of messages that an app shows. Texts are given once, then the list can be filtered, sorted and grouped again and again.
+struct Mailbox { all: List[arrange.Entry], now: Int, seen: arrange.Arranged }
+
+// `now` is the reader's own clock in minutes since the start of 1970, with the time zone already applied.
+export fn Mailbox.new(now: Int) -> Mailbox = Mailbox { all: [], now: now, seen: arrange.Arranged { rows: [], groups: [] } }
+export fn Mailbox.set_now(var m: Mailbox, now: Int) { m.now = now }
+// `at` is on the same clock. `labels` stand on lines of their own. `flags` are the bits listed in filters.codi, from 1 for `unread`.
+export fn Mailbox.add(var m: Mailbox, id: Text, name: Text, address: Text, to: Text, subject: Text, text: Text, account: Text, labels: Text, at: Int, size: Int, flags: Int) {
+    let who = filters.plain(name)
+    let where = filters.plain(address)
+    let topic = filters.plain(arrange.topic(subject))
+    var list: List[Text] = []
+    for l in filters.plain(labels).split("\n") { if l.trim() != "" and not list.contains(l.trim()) { list.push(l.trim()) } }
+    let head = filters.plain(subject)
+    let all = [who, where, head, filters.plain(text), list.join("\n")].join("\n")
+    m.all.push(arrange.Entry { id: id, shown: if name.trim() == "" { address } else { name.trim() }, topic: topic, item: filters.Item { name: who, address: where, to: filters.plain(to), subject: head, text: all, account: filters.plain(account), labels: list, at: at, size: size, flags: flags } })
+}
+// Fails with a reason when the filter can't be read. The list then stays as it was.
+export fn Mailbox.arrange(var m: Mailbox, filter: Text, sort: Text, up: Bool, group: Text, pins: Bool) -> ! { m.seen = try arrange.arrange(m.all, try filters.read(filter, m.now), sort, up, group, pins, m.now) }
+export fn Mailbox.rows(m: Mailbox) -> Int = m.seen.rows.len
+// Which message stands in a row, counted from 0 in the order they were added. A message with two labels can stand in two rows.
+export fn Mailbox.row(m: Mailbox, i: Int) -> Int = m.seen.rows[i]
+export fn Mailbox.groups(m: Mailbox) -> Int = m.seen.groups.len
+export fn Mailbox.group_key(m: Mailbox, i: Int) -> Text = m.seen.groups[i].key
+export fn Mailbox.group_name(m: Mailbox, i: Int) -> Text = m.seen.groups[i].name
+export fn Mailbox.group_start(m: Mailbox, i: Int) -> Int = m.seen.groups[i].start
+export fn Mailbox.group_size(m: Mailbox, i: Int) -> Int = m.seen.groups[i].size
+export fn Mailbox.group_unread(m: Mailbox, i: Int) -> Int = m.seen.groups[i].unread
+
+// When a snoozed message comes back, on the reader's own clock. `morning` and `evening` are minutes after midnight.
+export fn snooze_until(now: Int, phrase: Text, morning: Int, evening: Int) -> Int! = snooze.at(now, phrase, snooze.Habits { morning: morning, evening: evening })

@@ -1,0 +1,120 @@
+// Sorts and groups a list of messages. Every device gets the same order, because equal messages are told apart by date and then by name of the message.
+// SPDX-License-Identifier: Apache-2.0
+use dates
+use filters
+use letters
+
+pub struct Entry { pub item: filters.Item, pub id: Text, pub shown: Text, pub topic: Text }
+// `key` stays the same in every language, such as `today` or `sender:help@kiln.example`. `name` is what the reader sees, if the message has it.
+pub struct Group { pub key: Text, pub name: Text, pub start: Int, pub size: Int, pub unread: Int }
+pub struct Arranged { pub rows: List[Int], pub groups: List[Group] }
+
+struct Row { at: Int, word: Text, number: Int, date: Int, id: Text, group: Text, name: Text, rank: Int, unread: Bool }
+
+const REPLIES = "re\nfw\nfwd\naw\nwg\nsv\nvs\nvb\ntr\nrv\nres\nenc\nodp\npd\nantw\nbetr\nref\nrif\ni\nr\nynt\nilt\nвідп\nотв\nответ\nпересл\n回复\n转发\n回覆\n轉寄\n返信\n転送\n회신\n전달"
+// A subject without `Re:`, `Fwd:` and the like, however often they stand there.
+pub fn topic(subject: Text) -> Text {
+    var t = subject.trim()
+    while true {
+        let colon = t.find(":")
+        let wide = t.find("：")
+        let cut = if wide >= 0 and (colon < 0 or wide < colon) { wide } else { colon }
+        if cut <= 0 or cut > 16 { return t }
+        var head = letters.fold(t.slice(0, cut).trim())
+        // `Re[2]:` and `Re(2):`
+        for open in ["[", "("] { let o = head.find(open); if o > 0 { head = head.slice(0, o) } }
+        if not REPLIES.split("\n").contains(head) { return t }
+        t = t.slice(cut + (if cut == wide { 3 } else { 1 }), t.len).trim()
+    }
+}
+// The company behind an address: `news.shop.example` belongs to `shop.example`, and `a.shop.co.uk` to `shop.co.uk`.
+pub fn company(address: Text) -> Text {
+    let at = address.split("@")
+    let p = at[at.len - 1].split(".")
+    if p.len <= 2 { return at[at.len - 1] }
+    let last = p[p.len - 1]
+    let short = last.len == 2 and ["co", "com", "net", "org", "gov", "gob", "ac", "edu", "or", "ne", "go", "in"].contains(p[p.len - 2])
+    return if short { "{p[p.len - 3]}.{p[p.len - 2]}.{last}" } else { "{p[p.len - 2]}.{last}" }
+}
+fn day_group(at: Int, now: Int) -> Text {
+    let day = dates.day_of(at)
+    let today = dates.day_of(now)
+    if day > today { return "later" }
+    if day == today { return "today" }
+    if day == today - 1 { return "yesterday" }
+    let d = dates.date(day)
+    if day > today - 7 { return "day:{dates.day_text(d)}" }
+    if d.year == dates.date(today).year or day > today - 90 { return "month:{dates.month_text(d)}" }
+    return "year:{d.year}"
+}
+fn size_group(n: Int) -> Text = if n >= 26214400 { "size:over-25M" } else if n >= 5242880 { "size:5M-25M" } else if n >= 1048576 { "size:1M-5M" } else if n >= 102400 { "size:100K-1M" } else { "size:under-100K" }
+
+fn known(name: Text, list: List[Text], what: Text) -> ! {
+    if not list.contains(name) { fail "mail can't {what} by {name}" }
+}
+
+// `sort`: date, sender, to, subject, size, account, unread, starred, attachment. `group`: none, day, sender, company, subject, account, label, size, unread.
+// `up` turns the order around: oldest, smallest or Z first. With `pins`, pinned messages stand in a group of their own at the top.
+pub fn arrange(all: List[Entry], f: filters.Filter, sort: Text, up: Bool, group: Text, pins: Bool, now: Int) -> Arranged! {
+    try known(sort, ["date", "sender", "to", "subject", "size", "account", "unread", "starred", "attachment"], "sort")
+    try known(group, ["none", "day", "sender", "company", "subject", "account", "label", "size", "unread"], "group")
+    var rows: List[Row] = []
+    for i in 0..all.len {
+        let e = all[i]
+        let m = e.item
+        if not filters.fits(f, m) { continue }
+        let word = if sort == "sender" { if m.name == "" { m.address } else { m.name } } else if sort == "to" { m.to } else if sort == "subject" { e.topic } else if sort == "account" { m.account } else { "" }
+        // The larger number comes first.
+        let number = if sort == "size" { m.size } else if sort == "unread" { m.flags & 1 } else if sort == "starred" { m.flags & 2 } else if sort == "attachment" { m.flags & 8 } else { 0 }
+        let unread = m.flags & 1 == 1
+        var row = Row { at: i, word: word, number: number, date: m.at, id: e.id, group: "", name: "", rank: 0, unread: unread }
+        if pins and m.flags & 4 != 0 { row.group = "pinned"; row.rank = 9; rows.push(row); continue }
+        if group == "label" {
+            // A message stands under each of its labels.
+            for l in m.labels { row.group = "label:{l}"; row.name = l; rows.push(row) }
+            if m.labels.len == 0 { row.group = "label:"; row.rank = -9; rows.push(row) }
+            continue
+        }
+        row.group = if group == "day" { day_group(m.at, now) } else if group == "sender" { "sender:{m.address}" } else if group == "company" { "company:{company(m.address)}" } else if group == "subject" { "subject:{e.topic}" } else if group == "account" { "account:{m.account}" } else if group == "size" { size_group(m.size) } else if group == "unread" { if unread { "unread" } else { "read" } } else { "" }
+        row.name = if group == "sender" { e.shown } else if group == "company" { company(m.address) } else if group == "subject" { e.topic } else if group == "account" { m.account } else { "" }
+        if group == "unread" and unread { row.rank = 1 }
+        if group == "size" {
+            let class = if m.size >= 26214400 { 5 } else if m.size >= 5242880 { 4 } else if m.size >= 1048576 { 3 } else if m.size >= 102400 { 2 } else { 1 }
+            row.rank = if up and sort == "size" { 0 - class } else { class }
+        }
+        rows.push(row)
+    }
+    let down = not up
+    let texts = sort == "sender" or sort == "to" or sort == "subject" or sort == "account"
+    let sorted = rows.sorted_by(fn(a, b) {
+        if a.word != b.word { return if down { a.word < b.word } else { b.word < a.word } }
+        if a.number != b.number { return if down { a.number > b.number } else { a.number < b.number } }
+        // Within the same name the newest comes first, whichever way the names run.
+        if a.date != b.date { return if down or texts { a.date > b.date } else { a.date < b.date } }
+        return a.id < b.id
+    })
+
+    // Groups stand in the order of their first message. Days and sizes keep their own order, so they never jump about.
+    var place: Map[Text, Int] = Map.new()
+    var parts: List[List[Row]] = []
+    for r in sorted {
+        match place.get(r.group) {
+            Some(k) => { parts[k].push(r) }
+            None => { place.set(r.group, parts.len); parts.push([r]) }
+        }
+    }
+    let ordered = parts.sorted_by(fn(a, b) {
+        let x = a[0]
+        let y = b[0]
+        if x.rank != y.rank { return x.rank > y.rank }
+        if group == "day" { return if up and sort == "date" { x.date < y.date and x.group != y.group } else { x.date > y.date } }
+        return false
+    })
+    var out = Arranged { rows: [], groups: [] }
+    for p in ordered {
+        var g = Group { key: p[0].group, name: p[0].name, start: out.rows.len, size: p.len, unread: 0 }
+        for r in p { out.rows.push(r.at); if r.unread { g.unread += 1 } }
+        out.groups.push(g)
+    }
+    return out
+}

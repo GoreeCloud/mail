@@ -1,0 +1,73 @@
+// Days and times on the clock of the person who reads. A moment is a number of minutes since the start of 1970 on that clock.
+// Turning it into a moment for everybody is up to the app or the service, which knows the time zone and its summer time.
+// SPDX-License-Identifier: Apache-2.0
+use letters
+
+pub const DAY = 1440
+const MONTHS = "jan\nfeb\nmar\napr\nmay\njun\njul\naug\nsep\noct\nnov\ndec"
+const WEEKDAYS = "mon\ntue\nwed\nthu\nfri\nsat\nsun"
+
+pub struct Date { pub year: Int, pub month: Int, pub day: Int }
+
+fn below(a: Int, b: Int) -> Int = if a >= 0 { a / b } else { 0 - (b - 1 - a) / b }
+pub fn day_of(at: Int) -> Int = below(at, DAY)
+pub fn minute_of(at: Int) -> Int = at - day_of(at) * DAY
+// Monday is 0. The first day of 1970 was a Thursday.
+pub fn weekday(day: Int) -> Int = (day % 7 + 10) % 7
+
+pub fn leap(year: Int) -> Bool = year % 4 == 0 and year % 100 != 0 or year % 400 == 0
+pub fn month_days(year: Int, month: Int) -> Int {
+    if month == 2 { return if leap(year) { 29 } else { 28 } }
+    return if month == 4 or month == 6 or month == 9 or month == 11 { 30 } else { 31 }
+}
+// Days since the start of 1970. Counting years from March puts the leap day at the end.
+pub fn number(d: Date) -> Int {
+    let y = if d.month <= 2 { d.year - 1 } else { d.year }
+    let m = (d.month + 9) % 12
+    return 365 * y + below(y, 4) - below(y, 100) + below(y, 400) + (153 * m + 2) / 5 + d.day - 1 - 719468
+}
+pub fn date(day: Int) -> Date {
+    let z = day + 719468
+    let era = below(z, 146097)
+    let e = z - era * 146097
+    let y = (e - e / 1460 + e / 36524 - e / 146096) / 365
+    let left = e - (365 * y + y / 4 - y / 100)
+    let m = (5 * left + 2) / 153
+    let month = if m < 10 { m + 3 } else { m - 9 }
+    return Date { year: y + era * 400 + (if month <= 2 { 1 } else { 0 }), month: month, day: left - (153 * m + 2) / 5 + 1 }
+}
+pub fn valid(d: Date) -> Bool = d.year >= 1970 and d.year <= 9999 and d.month >= 1 and d.month <= 12 and d.day >= 1 and d.day <= month_days(d.year, d.month)
+
+fn two(n: Int) -> Text = if n < 10 { "0{n}" } else { "{n}" }
+pub fn month_text(d: Date) -> Text = "{d.year}-{two(d.month)}"
+pub fn day_text(d: Date) -> Text = "{d.year}-{two(d.month)}-{two(d.day)}"
+
+// `2026-12-24` or `2026/12/24`.
+pub fn parse(t: Text) -> Date! {
+    let p = t.split("/").join("-").split("-")
+    if p.len != 3 { fail "a date looks like 2026-12-24" }
+    var n: List[Int] = []
+    for x in p {
+        if x == "" or x.len > 4 { fail "a date looks like 2026-12-24" }
+        for i in 0..x.len { if not letters.digit(x.byte(i)) { fail "a date looks like 2026-12-24" } }
+        n.push(try x.parse_int())
+    }
+    let d = Date { year: n[0], month: n[1], day: n[2] }
+    if not valid(d) { fail "there is no such day" }
+    return d
+}
+// The place of a name such as `dec` or `december` in the year, from 1, or 0.
+pub fn month_named(t: Text) -> Int = place(t, MONTHS) + 1
+// The place of a name such as `fri` or `friday` in the week, from 0, or -1.
+pub fn weekday_named(t: Text) -> Int = place(t, WEEKDAYS)
+fn place(t: Text, names: Text) -> Int {
+    if t.len < 3 { return -1 }
+    for i in 0..t.len { if not letters.lower(t.byte(i)) { return -1 } }
+    let full = "january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday sept tues thur thurs"
+    var i = 0
+    for n in names.split("\n") {
+        if t == n or t.starts_with(n) and full.split(" ").contains(t) { return i }
+        i += 1
+    }
+    return -1
+}

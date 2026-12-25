@@ -14,7 +14,7 @@
 - `main` is protected. Every change needs a pull request with the `docs` and `engine` checks passing.
 - Update the affected files in `docs/` in the same pull request.
 
-Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/engine.py`. After a change to the engine, also `tests/engine.py --others FOLDER` and `tests/android.py`
+Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/engine.py`. After a change to lists or snoozing, `tests/organize.py`. After any change to the engine, also `tests/engine.py --others FOLDER` and `tests/android.py`
 
 - Every new word in `engine/words.codi` is tested by itself. A new rule also needs a message that must get no code.
 - Never put real mail in this repository, not even with the codes changed. Write a made-up message that shows the same thing.
@@ -23,6 +23,6 @@ Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/en
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T23:48:15+00:00 |
+| Last edited | 2026-12-25T00:24:39+00:00 |

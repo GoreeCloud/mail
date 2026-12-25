@@ -39,6 +39,7 @@ The reasons are in [Architecture](docs/ARCHITECTURE.md).
 - [Planned features](docs/PLANNED%20FEATURES.md) and [implemented features](docs/IMPLEMENTED%20FEATURES.md)
 - [Competitive objectives](docs/COMPETITIVE-OBJECTIVES.md) and [objectives](docs/OBJECTIVES.md)
 - [Code engine](docs/CODE-ENGINE.md)
+- [Filtering, sorting, grouping and snoozing](docs/ORGANIZING.md)
 - [Integrations](docs/INTEGRATIONS.md)
 - [Security and privacy](SECURITY.md)
 - [Changelogs](docs/CHANGELOGS.md)
@@ -54,6 +55,6 @@ You will run Mail on your own server, with your own accounts and developer crede
 | Document control | Value |
 | --- | --- |
 | Status | Early development |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T23:48:15+00:00 |
+| Last edited | 2026-12-25T00:24:39+00:00 |

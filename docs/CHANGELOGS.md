@@ -4,6 +4,8 @@
 
 **2026-12-24**
 
+- [Filtering, sorting, grouping and snoozing](ORGANIZING.md) added to the engine. Rules only, no app uses them.
+- Code engine: codes inside a sentence and in brackets are found. A second exam with four new projects found 91.0% of codes, with every stamp right.
 - Code engine: the layout of a message now counts, and the word for a code is known in about 70 languages. On unseen messages by other projects it finds 93.2% of codes instead of 52.8%, with every stamp right. First run on Android, with the same answers as Linux.
 - Code engine tested with anonymous copies of real mail. Fixed: dashes in codes are kept, a sender that DMARC proves through its parent domain is accepted, and codes in capital and small letters are found.
 - Code engine added: finds sign-in codes, proves senders and holds codes back. Development only, see [Code engine](CODE-ENGINE.md).
@@ -16,6 +18,6 @@
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T23:48:15+00:00 |
+| Last edited | 2026-12-25T00:24:39+00:00 |

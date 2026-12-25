@@ -45,6 +45,29 @@
 | Paper trail: bills, tickets, receipts, parcels | HEY, Gmail | Found with fixed rules, with dates and totals I can export | 6 |
 | Swipes, keyboard shortcuts, command palette | Superhuman, Spark | All can be changed. Presets for Gmail and Thunderbird habits | 2 to 4 |
 
+## Arranging the list
+
+Added on December 24, 2026, at the founder's request: “I also want to be able to snooze emails, filter emails, sort emails, group emails, and much more.” The rules for these exist in the [engine](ORGANIZING.md). The screens and everything that acts on mail are still to be built.
+
+| Feature | Learned from | How Mail goes further | Phase |
+| --- | --- | --- | --- |
+| Sort in nine ways, both directions | [Outlook](https://support.microsoft.com/en-US/Outlook/mail/sort-email-messages-in-outlook), Thunderbird. [Gmail cannot sort](https://clean.email/blog/email-providers/sort-gmail-by-date-subject-name) | On the phone and web too. Each folder remembers its own | 2 |
+| Group in eight ways | [Outlook](https://support.microsoft.com/en-us/outlook/group-or-ungroup-messages-in-your-inbox), [Thunderbird](https://support.mozilla.org/en-US/kb/appearance-panel-layout-message-list-card-view-tab) | Any sort with any group. Fold a group, or archive, label or snooze all of it at once | 2 |
+| Filter bar above every list | Thunderbird | The same words as in search and saved filters. One tap turns it into a live folder or a rule | 2 |
+| Snooze to any time I type | Gmail | Also a whole group or sender, on a reply, at a place, or again and again until it is done | 3 |
+| Saved views | Outlook | Filter, sort, group, columns and density under one name, on every device | 3 |
+| Waiting for an answer | Mailspring, Superhuman | A list of what I sent that nobody answered, found with rules I can see | 3 |
+| One-by-one mode | HEY, Spark | Decide on each message with one key or swipe. Every choice can be undone | 3 |
+| Quick steps | Outlook | My own button for several actions, shown before it runs | 3 |
+| Color rules | Outlook | With a shape as well, for people who don't see the color | 3 |
+| Private note on a message, my own title for it | HEY | Searchable. Never sent when I reply | 3 |
+| Merge and split conversations | HEY | Can be undone, and works on every account | 3 |
+| Expiry | None found yet | Codes, delivery notices and sales can archive themselves after a time I choose | 3 |
+| Quiet hours and important people | Spark | For each account and person, with an exception for codes | 4 |
+| Clean up by size, age or sender | Outlook | Shows what would go and how much space it frees, before anything moves | 3 |
+| All attachments, all links | HEY | Filter by person, kind and size | 6 |
+| Mail to task or calendar | Gmail, Outlook | Into GoreeCloud's own apps, with a link back | 6 |
+
 ## Writing and sending
 
 | Feature | Learned from | How Mail goes further | Phase |
@@ -102,6 +125,6 @@ Summaries, draft replies, questions about my mail, to-do suggestions and filters
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T20:19:59+00:00 |
+| Last edited | 2026-12-25T00:24:39+00:00 |
