@@ -1,5 +1,5 @@
 #!/bin/sh
-# Downloads the email texts of six open-source projects at fixed revisions, for tests/engine.py --others FOLDER.
+# Downloads the email texts of ten open-source projects at fixed revisions, for tests/engine.py --others FOLDER.
 # Only text files are fetched. They are read as data, never run, and never copied into this repository.
 # Usage: tests/fetch-others.sh FOLDER          SPDX-License-Identifier: Apache-2.0
 set -eu
@@ -17,3 +17,7 @@ get zitadel zitadel/zitadel 3ec2edf97e50f207444b6683eb12f51cd48cf41c '/internal/
 get appwrite appwrite/appwrite 12db374233e87f8e1e4c52ac338bb26509d82e77 '/app/config/locale/translations/*'
 get firefox mozilla/fxa-content-server-l10n 3ee46642e921418ea5ed85a709a753b99bba2769 '/locale/**/emails.ftl'
 get kratos ory/kratos b86338da04a040247a07f46100a86dcfb3875909 '/courier/template/courier/builtin/templates/**'
+get ghost TryGhost/Ghost 36491126c7a50f01da3cd37d162051dfddbc2571 '/packages/i18n/locales/**'
+get rocketchat RocketChat/Rocket.Chat 689be010c1b48ee619b48c0ffc466905ad17959d '/packages/i18n/src/locales/*'
+get matrix element-hq/matrix-authentication-service aa43aedef1a177e78e697ab857fec3192ca82b0b '/translations/*'
+get nextcloud datenschutz-individuell/twofactor_email d133aa78266f835f57eb41a1596feb6ddb48291b '/l10n/*.json'

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the code engine on one Android device through its Kotlin interface and compares every answer with Linux.
 
-Usage: tests/engine.py --save FILE, then tests/android.py FILE. CODI names the compiler, KOTLIN_LIB the `lib` folder of a Gradle.
+Usage: tests/engine.py --save CODES and tests/organize.py --save LISTS, then tests/android.py CODES LISTS. CODI names the compiler, KOTLIN_LIB the `lib` folder of a Gradle.
 ANDROID_SERIAL picks the device if there are several. Nothing is installed: the files go to a folder of their own in
 /data/local/tmp, which is removed afterwards. SPDX-License-Identifier: Apache-2.0"""
 import os, re, shutil, struct, subprocess, sys, tempfile
@@ -26,8 +26,8 @@ with tempfile.TemporaryDirectory() as t:
     r = run(tools/'d8', '--release', '--min-api', '24', '--output', t/'dex.jar', t/'a.jar', std); ok(r.returncode == 0, 'and becomes Android code', r.stderr) or sys.exit(1)
     far = f'/data/local/tmp/mail-engine-{os.getpid()}'
     try:
-        sh(f'mkdir -p {far}'); [run(adb, 'push', p, far + '/' + n) for p, n in ((t/'o/jniLibs'/abi/'libmail_engine.so', 'libmail_engine.so'), (t/'dex.jar', 'dex.jar'), (Path(sys.argv[1]).resolve(), 'all.tsv'))]
-        r = sh(f'cd {far} && CLASSPATH={far}/dex.jar LD_LIBRARY_PATH={far} app_process -Xcheck:jni -Djava.library.path={far} {far} PhoneKt {far}/all.tsv </dev/null 2>&1; echo "exit $?"')
-        ok(re.search(r'^\d+ messages, 0 different, 0 different from four threads\r?$', r.stdout, re.M) and 'exit 0' in r.stdout, 'gives the same answers as Linux', r.stdout + r.stderr); print(r.stdout.strip())
+        sh(f'mkdir -p {far}'); [run(adb, 'push', p, far + '/' + n) for p, n in ((t/'o/jniLibs'/abi/'libmail_engine.so', 'libmail_engine.so'), (t/'dex.jar', 'dex.jar'), (Path(sys.argv[1]).resolve(), 'all.tsv'), (Path(sys.argv[2]).resolve(), 'lists.tsv'))]
+        r = sh(f'cd {far} && CLASSPATH={far}/dex.jar LD_LIBRARY_PATH={far} app_process -Xcheck:jni -Djava.library.path={far} {far} PhoneKt {far}/all.tsv {far}/lists.tsv </dev/null 2>&1; echo "exit $?"')
+        ok(re.search(r'^\d+ messages, 0 different, 0 different from four threads\r?$', r.stdout, re.M) and re.search(r'^\d{4,} questions about lists and times, 0 different', r.stdout, re.M) and 'exit 0' in r.stdout, 'gives the same answers as Linux', r.stdout + r.stderr); print(r.stdout.strip())
     finally: sh(f'rm -r {far}'); ok('No such file' in sh(f'ls -d {far} 2>&1').stdout, 'nothing is left on the device')
 print(f'{done} checks, {bad} failed'); sys.exit(bad > 0)

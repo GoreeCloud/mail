@@ -1,0 +1,208 @@
+// One small language for search, for narrowing the list, and for saved filters, such as
+//   from:shop.example is:unread -subject:"weekly offers" (larger:5M OR has:attachment)
+// SPDX-License-Identifier: Apache-2.0
+use dates
+use letters
+
+// What the list knows about a message. `at` is the reader's own clock, see dates.codi. `text` is what may be searched.
+// The other texts are already in small, plain letters, except the ones shown to the reader.
+pub struct Item { pub name: Text, pub address: Text, pub to: Text, pub subject: Text, pub text: Text, pub account: Text, pub labels: List[Text], pub at: Int, pub size: Int, pub flags: Int }
+
+// Yes-or-no facts, in the order of their bits.
+pub const FLAGS = "unread\nstarred\npinned\nattachment\ncode\nanswered\nmuted\nnewsletter\nimportant\nsnoozed\ninvitation\nheld"
+
+// A filter becomes a list of steps that is worked off with a stack, so no message and no filter can make it run deep.
+enum Step { Both, Either, Opposite, Any(Text), Name(Text), To(Text), Subject(Text), Account(Text), Label(Text), Flag(Int, Bool), Larger(Int), Smaller(Int), From(Int), Until(Int) }
+pub struct Filter { steps: List[Step] }
+
+const DEEP = 40
+const LONG = 2000
+
+// Letters without case and accents, so `cafe` finds `Café`. Other alphabets keep their letters.
+const PLAIN_ONE = "aaaaaaaceeeeiiiidnooooo oouuuuyts"
+const PLAIN_TWO = "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkkllllllllllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs"
+pub fn plain(t: Text) -> Text {
+    let f = letters.fold(t)
+    var out: List[Int] = []
+    var i = 0
+    while i < f.len {
+        let c = f.byte(i)
+        let d = letters.at(f, i + 1)
+        if c == 195 and d == 159 { out.push(115); out.push(115); i += 2 } else if c == 195 and d >= 160 and d <= 191 and d != 183 {
+            out.push(PLAIN_ONE.byte(d - 160))
+            // `æ` is two letters.
+            if d == 166 { out.push(101) }
+            i += 2
+        } else if (c == 196 or c == 197) and d >= 128 and d <= 191 {
+            out.push(PLAIN_TWO.byte((c - 196) * 64 + d - 128))
+            i += 2
+        } else { out.push(c); i += 1 }
+    }
+    return Text.from_bytes(out) catch why { f }
+}
+
+fn flag(name: Text) -> Int {
+    var bit = 1
+    for f in FLAGS.split("\n") { if f == name { return bit }; bit = bit * 2 }
+    return 0
+}
+fn whole(t: Text) -> Int {
+    if t == "" or t.len > 9 { return -1 }
+    for i in 0..t.len { if not letters.digit(t.byte(i)) { return -1 } }
+    return t.parse_int() catch why { -1 }
+}
+// `500`, `20K`, `5M` or `1GB`, in bytes.
+fn bytes(t: Text) -> Int! {
+    let b = if t.ends_with("b") { t.slice(0, t.len - 1) } else { t }
+    let times = if b.ends_with("k") { 1024 } else if b.ends_with("m") { 1048576 } else if b.ends_with("g") { 1073741824 } else { 1 }
+    let n = whole(if times > 1 { b.slice(0, b.len - 1) } else { b })
+    if n < 0 { fail "a size looks like 5M" }
+    return n * times
+}
+// `7d`, `2w`, `3m` or `1y`, in days.
+fn age(t: Text) -> Int! {
+    let n = if t.len > 1 { whole(t.slice(0, t.len - 1)) } else { -1 }
+    let days = if t.ends_with("d") { 1 } else if t.ends_with("w") { 7 } else if t.ends_with("m") { 30 } else if t.ends_with("y") { 365 } else { 0 }
+    if n < 0 or days == 0 or n > 40000 { fail "an age looks like 7d, 2w, 3m or 1y" }
+    return n * days
+}
+
+struct Piece { word: Text, quoted: Bool }
+// Words, brackets and texts in quotes. In `subject:"two words"` the name and the text stay together.
+fn pieces(t: Text) -> List[Piece]! {
+    var out: List[Piece] = []
+    var word = ""
+    var quoted = false
+    var open = false
+    var from = 0
+    for i in 0..t.len {
+        let c = t.byte(i)
+        if open {
+            if c == 34 { word += t.slice(from, i); open = false; from = i + 1 }
+            continue
+        }
+        let ends = letters.space(c) or c == 40 or c == 41
+        if ends or c == 34 { word += t.slice(from, i); from = i + 1 }
+        if c == 34 { open = true; quoted = true }
+        if ends and (word != "" or quoted) {
+            // `-(` stands for everything but what is in the brackets.
+            out.push(Piece { word: word, quoted: quoted })
+            word = ""
+            quoted = false
+        }
+        if c == 40 { out.push(Piece { word: "(", quoted: false }) }
+        if c == 41 { out.push(Piece { word: ")", quoted: false }) }
+    }
+    if open { fail "a quotation mark is missing" }
+    word += t.slice(from, t.len)
+    if word != "" or quoted { out.push(Piece { word: word, quoted: quoted }) }
+    return out
+}
+
+fn step(word: Text, quoted: Bool, now: Int) -> Step! {
+    let colon = word.find(":")
+    if colon <= 0 { return Step.Any(plain(word)) }
+    let name = letters.fold(word.slice(0, colon))
+    let raw = word.slice(colon + 1, word.len)
+    let v = plain(raw)
+    // A time or a link in a search is only text.
+    if whole(name) >= 0 or raw.starts_with("//") { return Step.Any(plain(word)) }
+    if v == "" { fail "something is missing after {name}:" }
+    let today = dates.day_of(now) * dates.DAY
+    if name == "from" { return Step.Name(v) }
+    if name == "to" { return Step.To(v) }
+    if name == "subject" { return Step.Subject(v) }
+    if name == "account" { return Step.Account(v) }
+    if name == "label" or name == "in" { return Step.Label(v) }
+    if name == "larger" { return Step.Larger(try bytes(v)) }
+    if name == "smaller" { return Step.Smaller(try bytes(v)) }
+    if name == "after" { return Step.From(dates.number(try dates.parse(v)) * dates.DAY) }
+    if name == "before" { return Step.Until(dates.number(try dates.parse(v)) * dates.DAY) }
+    if name == "on" { fail "use after: and before: for a day" }
+    if name == "newer_than" { return Step.From(today - (try age(v)) * dates.DAY) }
+    if name == "older_than" { return Step.Until(today - (try age(v)) * dates.DAY) }
+    if name == "is" or name == "has" {
+        if v == "read" { return Step.Flag(1, false) }
+        let bit = flag(if v == "attachments" { "attachment" } else if v == "codes" { "code" } else { v })
+        if bit == 0 { fail "there is nothing called {name}:{v}" }
+        return Step.Flag(bit, true)
+    }
+    fail "there is nothing called {name}:"
+}
+
+// Reads all that belongs together up to a closing bracket or the end, and gives the place after it.
+fn either(p: List[Piece], from: Int, deep: Int, now: Int, var out: List[Step]) -> Int! {
+    if deep > DEEP { fail "too many brackets" }
+    var i = try both(p, from, deep, now, var out)
+    while i < p.len and not p[i].quoted and p[i].word == "OR" {
+        i = try both(p, i + 1, deep, now, var out)
+        out.push(Step.Either)
+    }
+    return i
+}
+fn both(p: List[Piece], from: Int, deep: Int, now: Int, var out: List[Step]) -> Int! {
+    var i = from
+    var n = 0
+    while i < p.len and (p[i].quoted or p[i].word != "OR" and p[i].word != ")") {
+        if not p[i].quoted and p[i].word == "AND" { i += 1; continue }
+        var word = p[i].word
+        let not_this = word.starts_with("-") and (word.len > 1 or i + 1 < p.len and p[i + 1].word == "(") or not p[i].quoted and word == "NOT"
+        if not_this {
+            if word == "-" or word == "NOT" { i += 1; if i >= p.len { fail "something is missing at the end" }; word = p[i].word } else { word = word.slice(1, word.len) }
+        }
+        if word == "(" and not p[i].quoted {
+            i = try either(p, i + 1, deep + 1, now, var out)
+            if i >= p.len or p[i].word != ")" { fail "a bracket is missing" }
+        } else {
+            if not p[i].quoted and (word == ")" or word == "OR") { fail "something is missing" }
+            out.push(try step(word, p[i].quoted, now))
+        }
+        i += 1
+        if not_this { out.push(Step.Opposite) }
+        n += 1
+        if n > 1 { out.push(Step.Both) }
+    }
+    if n == 0 { fail "something is missing" }
+    return i
+}
+
+// `now` is the reader's clock, for ages such as `older_than:7d`. An empty filter fits every message.
+pub fn read(t: Text, now: Int) -> Filter! {
+    if t.len > LONG { fail "a filter can have {LONG} characters" }
+    let p = try pieces(t)
+    var out: List[Step] = []
+    if p.len > 0 {
+        let end = try either(p, 0, 0, now, var out)
+        if end < p.len { fail "a bracket is missing" }
+    }
+    return Filter { steps: out }
+}
+
+fn one(s: Step, m: Item) -> Bool = match s {
+    Any(t) => m.text.contains(t)
+    Name(t) => m.name.contains(t) or m.address.contains(t)
+    To(t) => m.to.contains(t)
+    Subject(t) => m.subject.contains(t)
+    Account(t) => m.account.contains(t)
+    Label(t) => m.labels.contains(t) or m.labels.any(fn(l) = l.starts_with("{t}/"))
+    Flag(bit, want) => (m.flags & bit != 0) == want
+    Larger(n) => m.size >= n
+    Smaller(n) => m.size < n
+    From(at) => m.at >= at
+    Until(at) => m.at < at
+    Both => false
+    Either => false
+    Opposite => false
+}
+pub fn fits(f: Filter, m: Item) -> Bool {
+    var stack: List[Bool] = []
+    for s in f.steps {
+        match s {
+            Both => { let b = stack.pop(); let a = stack.pop(); stack.push(a and b) }
+            Either => { let b = stack.pop(); let a = stack.pop(); stack.push(a or b) }
+            Opposite => { let a = stack.pop(); stack.push(not a) }
+            _ => { stack.push(one(s, m)) }
+        }
+    }
+    return stack.len == 0 or stack[0]
+}
