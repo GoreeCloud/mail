@@ -1,5 +1,5 @@
 #!/bin/sh
-# Downloads the email texts of ten open-source projects at fixed revisions, for tests/engine.py --others FOLDER.
+# Downloads the email texts of seventeen open-source projects at fixed revisions, for tests/engine.py --others FOLDER.
 # Only text files are fetched. They are read as data, never run, and never copied into this repository.
 # Usage: tests/fetch-others.sh FOLDER          SPDX-License-Identifier: Apache-2.0
 set -eu
@@ -21,3 +21,10 @@ get ghost TryGhost/Ghost 36491126c7a50f01da3cd37d162051dfddbc2571 '/packages/i18
 get rocketchat RocketChat/Rocket.Chat 689be010c1b48ee619b48c0ffc466905ad17959d '/packages/i18n/src/locales/*'
 get matrix element-hq/matrix-authentication-service aa43aedef1a177e78e697ab857fec3192ca82b0b '/translations/*'
 get nextcloud datenschutz-individuell/twofactor_email d133aa78266f835f57eb41a1596feb6ddb48291b '/l10n/*.json'
+get emailauth wikimedia/mediawiki-extensions-EmailAuth f156c949b43898c38c66946651bbf6f34171757f '/i18n/*.json'
+get odoo odoo/odoo dbaa4adb2b7ec7044e5db52349b487a1b057b2cc '/addons/auth_totp_mail/i18n/*'
+get authentik goauthentik/authentik b42f9c284e2d7d3d1e7f234017c62ce3b74b0298 '/locale/**/django.po'
+get rallly lukevella/rallly 5541bd045478ff7428cb716444d963997e3534df '/packages/emails/locales/*/emails.json'
+get humhub humhub/twofa 1463bd567800fcdae264ed654b89a4298c7ad3af '/messages/**'
+get registration nextcloud/registration b11421eedc4cc774ce65b517d8887bca4988c826 '/l10n/*.json'
+get calcom calcom/cal.com f54cedca20f59de526c432f06d26e26ecd71b9ee '/packages/i18n/locales/*/common.json'
