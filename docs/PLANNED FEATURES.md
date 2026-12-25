@@ -22,6 +22,7 @@
 | --- | --- | --- | --- |
 | All inboxes in one list, or one account at a time | Thunderbird, Mailspring, Spark | The same order and unread count on every device | 2 |
 | Conversations | Gmail | Can be switched off for one conversation, and a message can be split out | 2 |
+| Sender pictures | Gmail, Proton Mail, Spark | A photo, logo or website icon for every proven sender, on every screen. See [below](#sender-pictures) | 2 |
 | Search with operators | Gmail | Works offline for stored mail, shows why each result matched, and saves as a live folder | 2 |
 | Search inside attachments | Gmail | Runs on my own server | 6 |
 | Newsletter view | Gmail, Proton Mail | Shows how often each sender writes and how often I open it, counted only on my server | 3 |
@@ -82,6 +83,26 @@ Added on December 24, 2026, at the founder's request: “I also want to be able 
 | Rewrite with AI, optional | Gmail | Shows every change before I accept it. See [below](#rewriting-with-ai) | 3 |
 | Password-protected message with an end date | Proton Mail, Gmail | Opens from my own server. Mail says plainly that a reader can still take a photo | 7 |
 | OpenPGP and S/MIME | Proton Mail, Thunderbird, FairEmail | Finds keys, checks them and backs them up without exposing them. Uses proven libraries only | 7 |
+
+## Sender pictures
+
+Added on December 24, 2026: “the profile photos from senders must show their profile photo, icon, or favicon. Like an email from Facebook or Instagram should use their logo.”
+
+[Gmail](https://support.google.com/a/answer/10911320?hl=en) shows logos of companies that publish one with a certificate (the BIMI standard). [Proton Mail](https://proton.me/support/sender-images) shows website icons, but not in its compact list on the web. Mail will use both, everywhere.
+
+Mail takes the first one that exists:
+
+1. The picture I chose for this sender myself.
+2. The photo in my contacts. With my permission, also the photo that my mail provider has for that person.
+3. The logo a company publishes for its email, with its certificate checked.
+4. The icon of the company's own website. Some companies send from another domain than their website. A small list, checked by hand, connects the two.
+5. The first letter, always in the same color. A private person at Gmail or Outlook gets a letter too, not the logo of the mail provider.
+
+- **Only for proven senders.** When a sender cannot be proven, Mail shows a warning sign. It never shows a photo or logo there, so a fake message cannot borrow a known one.
+- **Private.** My server fetches each picture once for a whole domain, without cookies, and keeps it for a while. It does so when mail arrives, not when I open it, so the sender does not learn what I open. Nothing is sent to a picture service such as Gravatar.
+- **Safe.** Pictures have a size limit and are redrawn on the server as plain pictures, so nothing inside them can run. Addresses in private networks are refused.
+- **Everywhere:** lists in every spacing, open messages, search, notifications and widgets.
+- **My choice:** everyone, only my contacts, or letters only.
 
 ## Large files as links
 
@@ -154,6 +175,6 @@ Beside rewriting: summaries, draft replies, questions about my mail, to-do sugge
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T00:51:58+00:00 |
+| Last edited | 2026-12-25T02:06:09+00:00 |

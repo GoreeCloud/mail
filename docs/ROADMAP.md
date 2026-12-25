@@ -6,7 +6,7 @@ A phase ends when its gate passes, not on a date.
 | --- | --- | --- | --- |
 | 0. Foundations | Icon, drawings, records, repository, audits of Hmelj and of mail parsers, threat model, remaining competitors | I approve the drawings. The parser choice is recorded with its license | In progress. The icon and the look of the first screens were approved on December 24, 2026. The audits are open |
 | 1. Code engine | Shared Codi library for codes, sender checks and filters, with a synthetic test set | The code targets pass from one source on Android, web and Linux | In progress. Codes and sender checks give the same answers on Linux, WebAssembly and Android. **The gate is not met:** 93.2% and 91.0% of codes found in two exams with unseen messages, not 95%. The rules for filtering, sorting, grouping and snoozing are done |
-| 2. Read | Service, sign-in, Gmail and IMAP sync, web app, codes in the list, conversations, search, safe view | Two people use test accounts for seven days with no missed mail and no access to each other's | Planned |
+| 2. Read | Service, sign-in, Gmail and IMAP sync, web app, codes in the list, sender pictures, conversations, search, safe view | Two people use test accounts for seven days with no missed mail and no access to each other's | Planned |
 | 3. Act | Writing, large files as links, optional rewriting with AI, labels, folders, filters, snooze, send later, undo, newsletters, offline outbox, PWA | No lost or doubled message in failure tests. Undoing a filter restores every message | Planned |
 | 4. Android | Full app, notifications, three widgets, app lock | The seven-day notification test passes on a real phone. Screens match the drawings | Planned |
 | 5. Linux | Qt Quick app, tray, shortcuts, packages | Install, update, remove and visual checks pass | Planned |
@@ -21,6 +21,6 @@ A phase ends when its gate passes, not on a date.
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T00:51:58+00:00 |
+| Last edited | 2026-12-25T02:06:09+00:00 |
