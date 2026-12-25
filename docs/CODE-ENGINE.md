@@ -64,13 +64,13 @@ The founder let his own mailbox be used. 29 messages were tested: 18 with a code
 
 Ten open-source projects publish the texts of their emails, translated by many people. The engine reads them with made-up codes in the format that each project uses. Each time, the rules were improved with projects that count as seen, then frozen, and then measured once with new ones.
 
-| Texts | Messages | Language versions, at most | Codes found before | Codes found after | Stamps that were right |
+| Texts | Messages | Language versions, at most | Codes found before | Codes found after | Offered codes that were right |
 | --- | --- | --- | --- | --- | --- |
 | Keycloak, Hanko: seen first | 370 | 40 | 43.0% | 98.8% | 170 of 170 |
 | **Zitadel, Appwrite, Firefox accounts, Ory Kratos: first exam** | 1,662 | 81 | 52.8% | **93.2%** (758 of 813) | **758 of 758** |
 | **Ghost, Rocket.Chat, Matrix Authentication Service, a Nextcloud app: second exam** | 432 | 62 | Not measured | **91.0%** (171 of 188) | **171 of 171** |
 
-- **At least 98% of stamps right: met in both exams.** All 1,093 messages without a code stayed silent too.
+- **At least 98% of offered codes right: met in both exams.** All 1,093 messages without a code stayed silent too.
 - **At least 95% of codes found: not met in either exam.** After the second one, its misses were fixed as well. All ten projects together now reach 99.1% (1,162 of 1,173), but that is no fair result, because the rules have seen them. The next exam needs new projects.
 - Eight of the eleven codes still missing stand in translations that lost the word for “code”.
 - About half of the Firefox messages also show the code in the subject, which is easier.
@@ -81,7 +81,7 @@ Ten open-source projects publish the texts of their emails, translated by many p
 
 The same person wrote the rules and these messages, so they say less than the others.
 
-| Set | Messages | First try: stamps that were right | First try: codes found | Now |
+| Set | Messages | First try: offered codes that were right | First try: codes found | Now |
 | --- | --- | --- | --- | --- |
 | Known, written with the rules | 640 (558 at first) | 306 of 306 | 98.7% | All right, all found |
 | Second | 360 | 144 of 152 (94.7%) | 72.0% | All right, all found |
@@ -103,13 +103,13 @@ The Android test runs by hand with `tests/android.py`, because GitHub has no pho
 
 ## Limits
 
-- A message that never uses a word for “code” gives no stamp.
+- A message that never uses a word for “code” gives no code.
 - Only the digits 0 to 9 are read, not Arabic or full-width ones.
 - Lower-case codes without digits are not found. Codes that mix capital and small letters are found only with a digit and on a line of their own.
 
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T00:24:39+00:00 |
+| Last edited | 2026-12-25T00:51:58+00:00 |

@@ -4,6 +4,8 @@
 
 **2026-12-24**
 
+- Planned at the founder's request: large files as links through GoreeCloud Drive or other services, and optional rewriting with AI. Both moved to phase 3.
+- Redesign asked for by the founder and drawn: the box with sign-in codes, and sign-in pages about email instead of paper mail.
 - [Filtering, sorting, grouping and snoozing](ORGANIZING.md) added to the engine. Rules only, no app uses them.
 - Code engine: codes inside a sentence and in brackets are found. A second exam with four new projects found 91.0% of codes, with every stamp right.
 - Code engine: the layout of a message now counts, and the word for a code is known in about 70 languages. On unseen messages by other projects it finds 93.2% of codes instead of 52.8%, with every stamp right. First run on Android, with the same answers as Linux.
@@ -18,6 +20,6 @@
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T00:24:39+00:00 |
+| Last edited | 2026-12-25T00:51:58+00:00 |

@@ -32,7 +32,7 @@ Outlook, Apple Mail, eM Client, Evolution and Canary are not studied yet. That i
 
 | Area | Target |
 | --- | --- |
-| Codes | At least 98% of stamps correct and 95% of real codes found, on 600 or more synthetic messages in 10 or more languages. No code offered in any failed-sender test |
+| Codes | At least 98% of offered codes correct and 95% of real codes found, on 600 or more synthetic messages in 10 or more languages. No code offered in any failed-sender test |
 | Copying a code | One action, from list, notification or widget |
 | New mail | 95% of test messages notify within 30 seconds of reaching the provider, over seven days |
 | Opening a message | Under 100 ms for stored mail on a mid-range phone, 95% of the time |
@@ -45,6 +45,6 @@ Outlook, Apple Mail, eM Client, Evolution and Canary are not studied yet. That i
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T20:19:59+00:00 |
+| Last edited | 2026-12-25T00:51:58+00:00 |
