@@ -4,6 +4,7 @@
 
 **2026-12-24**
 
+- Planned at the founder's request: a photo, logo or website icon for every proven sender.
 - Planned at the founder's request: large files as links through GoreeCloud Drive or other services, and optional rewriting with AI. Both moved to phase 3.
 - Redesign asked for by the founder and drawn: the box with sign-in codes, and sign-in pages about email instead of paper mail.
 - [Filtering, sorting, grouping and snoozing](ORGANIZING.md) added to the engine. Rules only, no app uses them.
@@ -20,6 +21,6 @@
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.6 |
+| Internal document revision | rev.7 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T00:51:58+00:00 |
+| Last edited | 2026-12-25T02:06:09+00:00 |

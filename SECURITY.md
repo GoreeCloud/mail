@@ -15,6 +15,7 @@
 7. **Devices:** app lock, a screenshot setting that starts on block, a separate setting for the recent-apps picture, and remote sign-out.
 8. **Cryptography** comes from maintained libraries only.
 9. **AI, add-ons and automation** treat message text as untrusted. None can send, delete or forward without a separate permission.
+10. **Sender pictures** appear only for proven senders. The service fetches them without cookies, refuses private network addresses, and redraws them so that nothing inside can run.
 
 ## What privacy means here
 
@@ -38,6 +39,6 @@ Use [private vulnerability reporting](https://github.com/GoreeCloud/mail/securit
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T20:19:59+00:00 |
+| Last edited | 2026-12-25T02:06:09+00:00 |
