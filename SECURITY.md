@@ -4,6 +4,27 @@
 
 **Main threats:** hostile messages, stolen provider tokens, one person reaching another's mail, phishing codes, and a stolen device.
 
+## Threat model
+
+Written December 25, 2026, before the service is built. It is checked again at the start of every phase.
+
+| Threat | What stops it | Phase |
+| --- | --- | --- |
+| A message built to exhaust the server | Messages are read in a separate program without network or keys, with fixed limits. If it stops, only that message is marked, and the original is kept | 2 |
+| A message that runs code | The cleaner and the sandbox, each tested with the other one off | 2 |
+| A message that hides something | One parser for all checks. More than one sender line counts as “not proven”. A message that was not fully read says so | 2 |
+| A forged sender | Only the result of my own provider counts. Codes and logos are held back for senders that are not proven | 1, 2 |
+| One person reaching another's mail | Every request is checked for its person, and the database checks again | 2 |
+| Stolen provider tokens | A separate key for each person, tokens never sent to an app, removal at once | 2 |
+| The server used to reach a private network | One place fetches everything from outside. It refuses private addresses, also after a redirect | 2 |
+| Sending twice or to the wrong person | A key for each message that prevents double sending, a pause for undo, and a check before sending | 3 |
+| Text in a message that gives orders to AI or an add-on | None can send, forward or delete without a separate permission | 3 |
+| A stolen or lent device | App lock, remote sign-out, hidden previews | 4 |
+| Someone in a shared mailbox does more than allowed | The server enforces the roles. Notes are stored apart from messages | 6 |
+| A flaw in a library | Fixed versions, a check for known flaws in every build | all |
+
+**What this does not stop:** someone with full control of the server, and the mail provider itself.
+
 ## Rules
 
 1. **Message bodies** pass a strict allowlist cleaner, then open in a sandbox on a separate origin with scripts, forms and network access off. SVG inside messages is removed. Android and Linux use an isolated web view with scripts off.

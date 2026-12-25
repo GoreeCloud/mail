@@ -26,7 +26,19 @@ The apps and the service speak JMAP ([RFC 8620](https://www.rfc-editor.org/rfc/r
 | Web and PWA | React, TypeScript, GoreeCloud UI | Approved framework, and the one planned for Contacts |
 | Offline storage | SQLite on Android and Linux, IndexedDB on the web | Recent mail, drafts and the outbox |
 
-**The main risk:** Codi has no mail libraries. IMAP and SMTP are text protocols that I can write in Codi. MIME is where hostile input arrives, so phase 0 audits a maintained open-source parser to connect through Codi's C interface. Whether each engine can later be rewritten in Codi is recorded here once it is chosen. If Codi blocks a phase, the gap goes into Codi's planned features, and another language covers it only until then.
+**The main risk:** Codi has no mail libraries. IMAP and SMTP are text protocols that I can write in Codi. MIME, the format of a message, is where hostile input arrives. If Codi blocks a phase, the gap goes into Codi's planned features, and another language covers it only until then.
+
+## Reading messages: the parser
+
+**Decided December 25, 2026:** the open-source library [mail-parser](https://github.com/stalwartlabs/mail-parser), in a small program of its own beside the Mail service. A parser written in Codi replaces it later. It is not imported yet.
+
+**Correction:** an earlier version of this page said that the parser would connect “through Codi's C interface”. That was wrong. Other languages can call Codi, but [Codi cannot call C code yet](https://github.com/GoreeCloud/codi/blob/main/docs/LIBRARIES.md). A separate program is also safer: it has no network, no keys and a fixed limit on memory and time, so a hostile message can stop only that program.
+
+**Why this one:** on December 25, 2026, version 1.1.0 read 13 synthetic messages, 12 of them hostile, such as 20,000 parts inside each other or a million addresses. It finished all of them and never used more than 22 MB. It is licensed under Apache-2.0 or MIT, is maintained and comes with fuzz tests. Two flaws were published in December 2026 and repaired in 1.0.5 and 1.0.6, so older versions are not used. Other parsers were compared for license, upkeep and known flaws.
+
+**What it does not tell by itself:** when a header line is far too long, it can drop later lines, such as the subject, without a word. The program around it has to notice that and mark the message as “not fully read”.
+
+**Can it be written in Codi?** Yes. Codi's text can hold any bytes, and it already has Base64. Missing are the tables for old character sets. Very deep nesting has to be read without recursion, because that would stop a Codi program.
 
 ## Finding codes
 
