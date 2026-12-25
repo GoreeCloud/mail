@@ -14,7 +14,7 @@ It is free and open source. There are no ads, trackers or paid features.
 
 | | |
 | --- | --- |
-| **Code stamps** | Copy a sign-in code from the message list, a notification or a widget, without opening the message |
+| **Codes in the list** | Copy a sign-in code from the message list, a notification or a widget, without opening the message |
 | **Held-back codes** | A code is not offered when its sender cannot be proven, and Mail says why |
 | **Filters you can read** | A sentence that shows what it would catch before you save it, with undo for a whole run |
 | **Why is this here?** | Every message explains its filter, label, sender check and notification |
@@ -55,6 +55,6 @@ You will run Mail on your own server, with your own accounts and developer crede
 | Document control | Value |
 | --- | --- |
 | Status | Early development |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T00:24:39+00:00 |
+| Last edited | 2026-12-25T00:51:58+00:00 |

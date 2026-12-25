@@ -8,7 +8,7 @@
 
 | Feature | What it does | Phase |
 | --- | --- | --- |
-| **Code stamps** | A sign-in code appears in the message list as a stamp. One tap copies it, and the message stays closed. Also in notifications, a widget and a Codes view | 1 to 4 |
+| **Codes in the list** | A sign-in code appears in the message list with a copy button. One tap copies it, and the message stays closed. Also in notifications, a widget and a Codes view | 1 to 4 |
 | **Held-back codes** | A code is not offered when its sender cannot be proven. Mail says why, and I can still open the message | 1 |
 | **Filters you can read** | A filter is a sentence. It shows what it would catch before it is saved, and a whole run can be undone | 3 |
 | **Why is this here?** | Every message explains its filter, label, sender check and notification | 3 |
@@ -78,9 +78,38 @@ Added on December 24, 2026, at the founder's request: “I also want to be able 
 | Check before sending | Gmail | Missing attachment, wrong account, unusual recipient, and reply-all to many people | 3 |
 | Mail merge with a preview | Thunderbird add-ons | Built in, with a daily limit so that it cannot be used for spam | 6 |
 | Write together, with private notes | Spark | For shared mailboxes. Notes can never be sent by mistake | 6 |
-| Large files as a link | Proton Mail, Thunderbird | From my own Drive, with an end date and a password | 6 |
+| Large files as a link | Gmail, Thunderbird | Through GoreeCloud Drive or a service I choose. See [below](#large-files-as-links) | 3 |
+| Rewrite with AI, optional | Gmail | Shows every change before I accept it. See [below](#rewriting-with-ai) | 3 |
 | Password-protected message with an end date | Proton Mail, Gmail | Opens from my own server. Mail says plainly that a reader can still take a photo | 7 |
 | OpenPGP and S/MIME | Proton Mail, Thunderbird, FairEmail | Finds keys, checks them and backs them up without exposing them. Uses proven libraries only | 7 |
+
+## Large files as links
+
+Added on December 24, 2026: “It needs to support sending large files as links via GoreeCloud Drive or other services.”
+
+[Gmail](https://support.google.com/mail/answer/148408?hl=en) turns files over 25 MB into Google Drive links. [Thunderbird](https://support.mozilla.org/en-US/kb/filelink-large-attachments?lang=en-US) needs an add-on for each service. Mail will have it built in, with a choice.
+
+- **Services:** GoreeCloud Drive first. Then OpenCloud and Nextcloud, Send with its encryption, Google Drive, Dropbox and OneDrive. Each person connects their own. None is needed, and none is filled in beforehand. GoreeCloud Drive is not released yet, so OpenCloud comes first in practice.
+- **When:** Mail knows the limit of the account I send from and offers a link above it. I can also turn any attachment into a link, or set my own limit.
+- **Before sending** I see the service, who can read the file there, the end date and the password, if the service has them. What a service cannot do is shown, not hidden.
+- **While sending:** uploads continue after a lost connection. The message waits until its links work.
+- **After sending** I can end a link, change its date, or see how often it was opened if the service counts that. Mail adds no tracking of its own.
+- **Tidy:** a deleted draft or a send that I undo also removes the file and its link.
+- **For the reader:** the file name, size and end date as plain text, so it works in every email app. A password is never put into the same message.
+- **Honest limit:** without a password, anyone who has the link can open the file. Mail says so.
+
+## Rewriting with AI
+
+Added on December 24, 2026: “Support email rewrites via AI, optionally.”
+
+[Gmail](https://9to5google.com/2026/01/08/gmail-ai-free-features/) can polish, formalize, elaborate and shorten a draft with Google's AI.
+
+- **Off until I connect it.** A GoreeCloud AI server or my own OpenRouter key, in Settings under AI. Without it, writing works fully and nothing is sent anywhere.
+- **Choices:** clearer, shorter, warmer, more formal, only fix mistakes, or my own instruction. For the whole draft or the part I select, in the language it is written in.
+- **I decide.** Mail shows each word that changes. Nothing is replaced until I accept it, and one tap brings my text back.
+- **Only the draft goes out.** Not the address, the subject, the files or the message I am answering. Mail warns before it sends a text with a sign-in code or a password in it.
+- **No invented facts.** Names, dates, amounts and links that the draft does not have are pointed out before I accept.
+- **AI never sends** a message by itself.
 
 ## Privacy and safety
 
@@ -112,7 +141,7 @@ Added on December 24, 2026, at the founder's request: “I also want to be able 
 
 ## Optional AI
 
-Summaries, draft replies, questions about my mail, to-do suggestions and filters written from a sentence. It is off until I connect my own GoreeCloud AI server or an OpenRouter key. Everything above works without it. AI can never send, delete, forward or open a link by itself.
+Beside rewriting: summaries, draft replies, questions about my mail, to-do suggestions and filters written from a sentence. All of it is off until I connect my own GoreeCloud AI server or an OpenRouter key. Everything above works without it. AI can never send, delete, forward or open a link by itself.
 
 ## Left out on purpose
 
@@ -125,6 +154,6 @@ Summaries, draft replies, questions about my mail, to-do suggestions and filters
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T00:24:39+00:00 |
+| Last edited | 2026-12-25T00:51:58+00:00 |

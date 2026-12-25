@@ -33,7 +33,7 @@ The apps and the service speak JMAP ([RFC 8620](https://www.rfc-editor.org/rfc/r
 1. Fixed rules, no AI. Mail looks for a code near words such as “verification code”, first in the subject and then in the text.
 2. It accepts 4 to 10 letters or digits, with spaces or dashes, and codes split across separate boxes.
 3. It rejects order numbers, prices, dates, phone numbers, postcodes, tracking numbers and years.
-4. When two candidates score alike, there is no stamp. No stamp is better than a wrong one.
+4. When two candidates score alike, no code is offered. No code is better than a wrong one.
 5. A code is stored encrypted and deleted after it expires. It never enters logs, analytics, exported settings or AI requests.
 6. “Not a code” and “Missed a code” correct mistakes on my own service only.
 
@@ -77,6 +77,6 @@ The provider stays the authority for mail, and Mail's copy can be rebuilt. Setti
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T20:19:59+00:00 |
+| Last edited | 2026-12-25T00:51:58+00:00 |

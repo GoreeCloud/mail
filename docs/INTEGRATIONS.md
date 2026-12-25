@@ -20,13 +20,15 @@
 | Codi | Service and shared library | No mail libraries yet |
 | Notify | Notifications | No live service. Until then, web push, and Mail's own connection on Android |
 | Contacts, DAV | Address suggestions, sender names, invitations | To be connected |
-| Drive | Save attachments, send large files as links | Phase 6 |
+| Drive | Send large files as links, save attachments | Phase 3. Drive is not released. Until then, an OpenCloud server |
 | Tasks, Vault, Dispatch, Relay | Mail to task, app passwords, opening links, signed webhooks | Later |
-| GoreeCloud AI, OpenRouter | Optional, chosen by each person, never filled in beforehand | Later |
+| GoreeCloud AI, OpenRouter | Rewriting a draft first. Optional, chosen by each person, never filled in beforehand | Phase 3. GoreeCloud AI is in development and not deployed |
 
 ## Outside services
 
 Gmail and Outlook.com through their official sign-in, and any IMAP and SMTP provider. Each person running Mail uses their own server, accounts and developer credentials. Nothing points to a GoreeCloud server by default.
+
+**For large files,** each person can connect OpenCloud, Nextcloud, Send, Google Drive, Dropbox or OneDrive. Mail asks only for the right to add its own files and links, where the service allows that.
 
 ## Interfaces
 
@@ -35,6 +37,6 @@ JMAP, a small administration API, UCLI commands, Sieve import and export, signed
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-24T20:19:59+00:00 |
+| Last edited | 2026-12-25T00:51:58+00:00 |
