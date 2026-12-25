@@ -1,0 +1,22 @@
+[package]
+name = "mail-reader"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Reads one mail message at a time, in a locked process of its own, for GoreeCloud Mail"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+libc = "0.2.192"
+mail-parser = { version = "=1.1.1", features = ["full_encoding"] }
+
+[features]
+# Only for tests/reader.py: lets the locked process try what it must not be able to do.
+probe = []
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+overflow-checks = true
