@@ -8,6 +8,7 @@ from messages import number
 SEEN = ('keycloak', 'hanko', 'zitadel', 'appwrite', 'firefox', 'kratos', 'ghost', 'rocketchat', 'matrix', 'nextcloud', 'humhub', 'registration')    # The rules may be improved with these.
 UNSEEN = ('emailauth', 'odoo', 'authentik', 'rallly', 'calcom', 'gitlab', 'documenso', 'moodle', 'wordpress', 'espocrm')    # Only for measuring. Never look at a single miss here and then change a rule.
 UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+PACKS = ('moodle', 'wordpress')    # Only there after tests/fetch-packs.py.
 READABLE = 'abcdefgijkmnopqrstwxyzABCDEFGHJKLMNPQRSTWXYZ23456789'; URLSAFE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'    # What Nextcloud and Yii draw their codes from.
 SAMPLE = {'user': 'Maya', 'project': 'Kiln', 'team': 'Potters', 'owner': 'Alex', 'phrase': 'Quiet river', 'agentClient': 'Firefox', 'agentDevice': 'Desktop', 'agentOs': 'Linux', 'b': '', '/b': '', 'date': 'December 24', 'year': '2026', 'time': '13:52:07',
     'device': 'Firefox on Linux', 'ipAddress': '203.0.113.57', 'country': 'Norway', 'type': 'CSV', 'size': '482913', 'domain': 'kiln.example', 'attempt': '3', 'error': 'timeout', 'redirect': 'https://kiln.example/r/482913', 'DisplayName': 'Maya Reed', 'PreferredLoginName': 'maya@kiln.example', 'Domain': 'northpass.example',

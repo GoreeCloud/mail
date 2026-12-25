@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Downloads the translations of Moodle's email code and of WordPress Two-Factor, which are not kept in a repository.
 Reads only the one small file it needs from every Moodle language pack, one request at a time. Their texts are data, never run, and never copied into this repository.
-These files have no fixed revision. The last line is a checksum of everything, to see whether they changed. Usage: tests/fetch-packs.py FOLDER
+Meant to run by hand, not in every check. These files have no fixed revision. The last line is a checksum of everything, to see whether they changed. Usage: tests/fetch-packs.py FOLDER
 SPDX-License-Identifier: Apache-2.0"""
 import hashlib, io, json, re, sys, time, urllib.request, zipfile
 from pathlib import Path

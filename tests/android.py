@@ -15,6 +15,7 @@ sdk = Path(os.environ.get('ANDROID_HOME') or Path.home()/'Android/Sdk'); tools =
 adb = shutil.which('adb') or sdk/'platform-tools/adb'; sh = lambda c: run(adb, 'shell', c)
 lib = Path(os.environ['KOTLIN_LIB']); jars = [str(p) for p in sorted(lib.glob('*.jar')) if re.match(r'(kotlin-(compiler|stdlib|script|reflect|daemon)|annotations-|trove4j|kotlinx-coroutines)', p.name)]; std = next(p for p in jars if re.search(r'/kotlin-stdlib-[\d.]+\.jar$', p))
 if run(adb, 'get-state').stdout.strip() != 'device': sys.exit('no single Android device; set ANDROID_SERIAL if there are several')
+os.environ['ANDROID_SERIAL'] = run(adb, 'get-serialno').stdout.strip()    # Another device may join during the test.
 prop = lambda n: sh(f'getprop {n}').stdout.strip(); abi = prop('ro.product.cpu.abi')
 print(f"Android {prop('ro.build.version.release')} (API {prop('ro.build.version.sdk')}), {abi}, {'emulator' if prop('ro.kernel.qemu') == '1' or prop('ro.boot.qemu') == '1' else 'phone'}")
 with tempfile.TemporaryDirectory() as t:

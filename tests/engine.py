@@ -54,16 +54,16 @@ ok(len(SETS[0][1]) >= 600, 'at least 600 messages', len(SETS[0][1]))
 if '--others' in sys.argv:
     import others
     for title, names in (('seen', others.SEEN), ('unseen', others.UNSEEN)):
-        if not names: continue
+        home = Path(sys.argv[sys.argv.index('--others') + 1]); names = [x for x in names if x not in others.PACKS or (home/x).exists() or print(f'  {x}: not downloaded, see tests/fetch-packs.py')]
         n = collections.Counter(); langs = set()
-        for name, set_ in others.make(sys.argv[sys.argv.index('--others') + 1], names).items():
+        for name, set_ in others.make(home, names).items():
             before = n.copy()
             ok(len(set_) > 3, f'{name}: has messages', len(set_))
             for lang, group, s, t, want in set_: got = read(good, s, t); everything.append([HOST, good, 'Service', s, t, got]); code = got['code']; n['right' if want and code == want else 'missed' if want and not code else 'wrong' if code else 'nothing'] += 1; langs.add(lang)
             own = n - before; print(f"  {name}: {own['right']} of {own['right'] + own['missed']} codes found, {own['wrong']} wrong, {own['nothing']} silent")
         precise = n['right'] / max(1, n['right'] + n['wrong']); found = n['right'] / max(1, n['right'] + n['missed'])
         print(f"By others, {title}: {n.total()} messages in {len(langs)} languages. {n['right'] + n['wrong']} stamps offered, {precise:.1%} right. {found:.1%} of {n['right'] + n['missed']} real codes found. {n['nothing']} without a code stayed silent.")
-        ok(precise >= .98, f'by others, {title}: at least 98% of stamps are right', precise); ok(found >= (.95 if title == 'seen' else .93), f'by others, {title}: no fewer codes are found than before', found)
+        ok(precise >= .98, f'by others, {title}: at least 98% of stamps are right', precise); ok(found >= .95, f'by others, {title}: at least 95% of codes are found', found)
 
 # Senders. The same message each time; only the head changes.
 S, B = 'Your sign-in code', 'Your verification code is 482913. It expires in 10 minutes.'
