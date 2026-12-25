@@ -1,6 +1,6 @@
 //! What the service gets to know about a message, as JSON. The reading itself is done by mail-parser.
 //! SPDX-License-Identifier: Apache-2.0
-use mail_parser::{AddressList, DecodeProblems, MessageParser, MessageRef, PartFlags, PartKind, TextList};
+use mail_parser::{AddressList, DecodeProblems, MessageParser, MessagePart, MessageRef, PartFlags, PartKind, PartRole, TextList};
 use std::fmt::{Display, Write};
 
 /// The most text and the most HTML that is handed on, in bytes. More is cut, and the answer says so.
@@ -75,14 +75,25 @@ fn body(m: &MessageRef<'_>, html: bool, bad: &mut DecodeProblems) -> String {
     let parts: Vec<_> = if html { m.html_body().collect() } else { m.text_body().collect() };
     let mut all = String::new();
     for p in parts {
+        if all.len() > TEXT { break }
         if !matches!((p.kind(), html), (PartKind::Text, false) | (PartKind::Html, true)) { continue }
+        if !all.is_empty() { all.push_str(if html { "\n<hr>\n" } else { "\n\n" }) }
+        if p.decoded_len() > TEXT {
+            // Only the beginning is read. All of it could take many times the memory. One byte more than is wanted shows that there was more.
+            all.push_str(&p.text_prefix_bytes(TEXT + 4).unwrap_or_default());
+            continue;
+        }
         let Some((t, problems)) = p.text_checked() else { continue };
         *bad |= problems;
-        if !all.is_empty() { all.push_str(if html { "\n<hr>\n" } else { "\n\n" }) }
         all.push_str(&t);
-        if all.len() > TEXT { break }
     }
     all
+}
+
+/// Everything that is not shown as text: files, pictures inside the message, and parts that the rules of mail would leave out.
+/// Nothing in a message stays hidden.
+fn files<'m>(m: &MessageRef<'m>) -> impl Iterator<Item = MessagePart<'m>> {
+    m.parts().filter(|p| matches!(p.role(), PartRole::Attachment | PartRole::MediaBody | PartRole::Dropped))
 }
 
 pub fn read(raw: &[u8]) -> String {
@@ -121,7 +132,7 @@ pub fn read(raw: &[u8]) -> String {
     j.maybe("html_text", (!html.is_empty()).then(|| mail_parser::html_to_text(&html)).as_deref(), TEXT);
     j.maybe("preview", root.body_preview(PREVIEW).as_deref(), PREVIEW);
     j.cut = cut;
-    j.list("attachments", root.attachments().filter(|p| !p.is_multipart()), |j, p| {
+    j.list("attachments", files(&root), |j, p| {
         j.name("");
         j.out.push('{');
         j.plain("part", p.id());
@@ -154,6 +165,6 @@ pub fn read(raw: &[u8]) -> String {
 /// The decoded bytes of an attachment, by the number that `read` gave.
 pub fn part(raw: &[u8], number: u32) -> Option<Vec<u8>> {
     let m = parser().parse(raw)?;
-    let p = m.root().attachments().find(|p| p.id() == number && !p.is_multipart())?;
+    let p = files(&m.root()).find(|p| p.id() == number)?;
     Some(p.decoded().into_owned())
 }
