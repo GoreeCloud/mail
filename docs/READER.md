@@ -40,7 +40,14 @@ Subject, date, senders, receivers, message numbers for conversations, ways to le
 
 `tests/reader.py` makes all messages itself.
 
-RESULTS
+| Test | Result |
+| --- | --- |
+| 1,000 random messages in 12 alphabets, also next to Python's reader | All read as they were written, attachments included |
+| 17 hostile messages, such as 20,000 parts inside each other, a million addresses or 50 MB of base64 | All answered in under half a second each, and marked where something was left out |
+| 10,000 messages damaged at random, twelve at a time | No crash |
+| 10 attempts to break out, as if a message had taken over the process: files, network, programs, threads, other processes, memory to run code in, a crash, all memory, all time | All stopped, and the next message was read |
+
+The times are from the home server and only a rough guide. The same assistant wrote the program and the tests, so this is not an independent check.
 
 It runs on Linux only. GitHub runs the same tests at every change, on x86-64 and on 64-bit ARM, and asks [osv.dev](https://osv.dev) whether a library in it has a published flaw.
 
