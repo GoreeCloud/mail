@@ -3,7 +3,6 @@
 break out. Usage: tests/reader.py [AMOUNT] [SEED]. Every message is made up here. CARGO names the Rust tool. SPDX-License-Identifier: Apache-2.0"""
 import base64, concurrent.futures, json, os, random, re, socket, subprocess, sys, tempfile, time
 from email import message_from_bytes, policy
-from email.header import Header
 from email.message import EmailMessage
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; AMOUNT = int(sys.argv[1]) if len(sys.argv) > 1 else 300; SEED = int(sys.argv[2]) if len(sys.argv) > 2 else random.randrange(1 << 32); R = random.Random(SEED); CARGO = os.environ.get('CARGO', 'cargo'); done = bad = 0
@@ -90,7 +89,7 @@ Content-Transfer-Encoding: base64
 iVBORw0KGgo=
 --out
 Content-Type: application/pdf
-Content-Disposition: attachment; filename*0*=utf-8''Rechnung%20M%C3%A4rz; filename*1="%202026.pdf"
+Content-Disposition: attachment; filename*0*=utf-8''Rechnung%20M%C3%A4rz; filename*1=" 2026.pdf"
 Content-Transfer-Encoding: base64
 
 JVBERi0=
@@ -100,7 +99,7 @@ JVBERi0=
         'to': [{'name': 'Reed, Alex', 'address': 'alex@reed.example'}, {'name': None, 'address': 'sam@reed.example'}], 'cc': [], 'one_click': True, 'text': 'It’s ready €', 'missing': [], 'damaged': False}
     for k, v in want.items(): ok(m.get(k) == v, k, f'{m.get(k)!r} instead of {v!r}')
     ok('<p>It’s <b>ready</b></p>' in m['html'] and m['html_text'].strip() == 'It’s ready' and m['preview'].startswith('It’s ready'), 'HTML and preview', m); ok([l['address'] for l in m['list_unsubscribe']] == ['https://kiln.example/u?1', 'mailto:u@kiln.example'], 'ways to leave a list', m['list_unsubscribe'])
-    a = m['attachments']; ok([(p['name'], p['type'], p['size'], p['inline'], p['content_id']) for p in a][:1] == [('pic.png', 'image/png', 8, True, 'pic')] and len(a) == 2 and a[1]['type'] == 'application/pdf' and a[1]['name'].startswith('Rechnung März'), 'attachments', a)
+    a = m['attachments']; ok([(p['name'], p['type'], p['size'], p['inline'], p['content_id']) for p in a][:1] == [('pic.png', 'image/png', 8, True, 'pic')] and len(a) == 2 and a[1]['type'] == 'application/pdf' and a[1]['name'] == 'Rechnung März 2026.pdf', 'attachments', a)
     raw = b'Subject: a\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n\r\nhi\r\n--b\r\nContent-Type: application/x; name=f\r\nContent-Disposition: attachment\r\nContent-Transfer-Encoding: base64\r\n\r\nAAEC/w==\r\n--b--\r\n'; m = x.read(raw); n = m['attachments'][0]['part']
     ok(x.part(raw, n) == b'\0\1\2\xff' and raw[m['head']:].startswith(b'--b') and x.part(raw, n + 7) == 'no missing' and x.part(raw, 0) == 'no missing', 'the bytes of an attachment, and none that is not there')
     for what, raw, key, v in (('two senders', b'From: a@a.example\r\nFrom: b@b.example\r\n\r\nx', 'from_fields', 2), ('no date', b'Subject: a\r\n\r\nx', 'date', None), ('a date that does not exist', b'Date: 99 Foo 2026 99:99:99\r\n\r\nx', 'date', None), ('a zero byte', b'Subject: a\r\n\r\na\0b', 'text', 'a\ufffdb'), ('old Japanese', b'Content-Type: text/plain; charset=iso-2022-jp\r\n\r\n\x1b$B$3$s\x1b(B', 'text', 'こん'), ('Chinese', '\r\n\r\n验证码'.join(['Content-Type: text/plain; charset=gb18030', '']).encode('gb18030'), 'text', '验证码'),
@@ -119,15 +118,15 @@ JVBERi0=
         else: html = None
         files = [(f'{words(c, 2)}.bin'.replace('“', '').replace('”', '').replace('’', ''), R.randbytes(R.choice([0, 1, 100, 5000]))) for _ in range(R.choice([0, 0, 1, 3]))]
         for n, d in files: e.add_attachment(d, maintype='application', subtype='octet-stream', filename=n)
-        raw = re.sub(rb'(?m)^Subject: x\r\n', lambda _: b'Subject: ' + Header(subject, c).encode(linesep='\r\n').encode() + b'\r\n', e.as_bytes(), count=1); m = x.read(raw); theirs = message_from_bytes(raw, policy=policy.default); same = lambda a, b: (a or '').replace('\r\n', '\n').strip() == (b or '').replace('\r\n', '\n').strip()
+        raw = re.sub(rb'(?m)^Subject: x\r\n', lambda _: b'Subject: ' + b'\r\n '.join(f'=?{c}?b?{base64.b64encode(subject[k:k + 9].encode(c)).decode()}?='.encode() for k in range(0, len(subject), 9)) + b'\r\n', e.as_bytes(), count=1); m = x.read(raw); theirs = message_from_bytes(raw, policy=policy.default); same = lambda a, b: (a or '').replace('\r\n', '\n').strip() == (b or '').replace('\r\n', '\n').strip()
         got = (same(m['subject'], subject), m['from'] == [{'name': name, 'address': f'm{i}@kiln.example'}], same(m['text'], text), same(m['html'], html), [a['name'] for a in m['attachments']] == [n for n, _ in files], [x.part(raw, a['part']) for a in m['attachments']] == [d for _, d in files], same(theirs.get_body(('plain',)).get_content(), m['text']), not m['damaged'] and not m['missing'])
         if not all(got): wrong.append((c, got, m['subject'], subject, m['from'], name))
     ok(not wrong, f'{AMOUNT} random messages in {len(WORDS)} alphabets are read as they were written ({len(wrong)} not)', wrong[:3])
 
     # Hostile messages. Each has an answer in time, and the program goes on.
     print(f'{"hostile message":52} seconds  answer')
-    for what, make in HOSTILE.items(): raw = make(); start = time.monotonic(); m = x.read(raw); took = time.monotonic() - start; print(f'{what:52} {took:7.2f}  {m.get("error") or ", ".join(m["missing"]) or "read whole"}', flush=True); ok(took < 15 and ('error' not in m or m['error'] in ('time', 'stopped', 'empty')), what, (took, str(m)[:200])); ok(what in ('the largest message, in base64', 'text that grows when it is decoded') or m.get('error') not in ('time', 'stopped'), f'{what}: is read', m.get('error'))
-    m = x.read(b'A: b\r\n' * 1000000 + b'Subject: a\r\n\r\nhi'); ok('headers' in m['missing'], 'a message whose head was not read whole says so', m['missing']); m = x.read(HOSTILE['500,000 empty parts']()); ok('parts' in m['missing'], 'and one with too many parts', m['missing'])
+    for what, make in HOSTILE.items(): raw = make(); start = time.monotonic(); m = x.read(raw); took = time.monotonic() - start; print(f'{what:52} {took:7.2f}  {m.get("error") or ", ".join(m["missing"]) or "read whole"}', flush=True); ok(took < 15 and ('error' not in m or m['error'] in ('time', 'stopped', 'empty')), what, (took, str(m)[:200])); ok(m.get('error') not in ('time', 'stopped'), f'{what}: is read', m.get('error'))
+    m = x.read(b'A: b\r\n' * 1000000 + b'Subject: a\r\n\r\nhi'); ok('headers' in m['missing'], 'a message whose head was not read whole says so', m['missing']); m = x.read(HOSTILE['500,000 empty parts']()); ok('parts' in m['missing'], 'and one with too many parts', m['missing']); m = x.read(HOSTILE['text that grows when it is decoded']()); ok(m['missing'] == ['length'] and m['html'] == '€' * (len(m['html'])) and 4999990 < len(m['html'].encode()) <= 5000000, 'and one with too much text, of which the beginning is there', m['missing'])
 
     # Damaged at random. Nothing may crash.
     base = [b''.join([b'From: a <a@b.example>\r\nTo: b@c.example\r\nSubject: =?utf-8?q?h=C3=A4?=\r\nDate: Thu, 24 Dec 2026 10:20:30 -0600\r\nContent-Type: multipart/mixed; boundary="b"\r\n\r\n--b\r\nContent-Type: text/html; charset=iso-2022-jp\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<p>=1B$B$3$s=1B(B</p>\r\n--b\r\nContent-Type: message/rfc822\r\n\r\nSubject: in\r\n\r\nhi\r\n--b\r\nContent-Disposition: attachment; filename*=utf-8\'\'%C3%A4\r\nContent-Transfer-Encoding: base64\r\n\r\nAAEC\r\n--b--\r\n']), raw]
