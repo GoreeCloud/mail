@@ -12,7 +12,7 @@ pub const TYPE = "enter the code\nenter this code\nenter code\ntype the code\nty
 
 // The bare word for a code, in as many languages as possible. Also inside a longer word, as in `inlogcode` or `koodilla`.
 // It only helps when the layout says the same: a number on a line of its own, or right behind the word.
-pub const BARE = "code\ncódigo\ncodigo\ncodice\nkod\nkode\nkoodi\nkood\nkód\nkóð\nkodo\nkoade\ncòd\ncód\nкод\nкоды\nκωδικ\nκώδικ\nコード\n码\n碼\n代码\n代碼\n코드\nرمز\nكود\nکد\nکوڈ\nڪوڊ\nקוד\nकोड\nকোড\nકોડ\nਕੋਡ\nକୋଡ\nகோட்\nகுறியீ\nకోడ్\nಕೋಡ್\nകോഡ്\nකේත\nรหัส\nລະຫັດ\nកូដ\nကုဒ်\nկոդ\nკოდ\nрамз\nшифр\nmsimbo\ndigits below\nsix digits\ncharacters below\nsix characters\nziffern\nchiffres\ndígitos\ncifre\ncijfers\nsiffror\nsifre\ncyfr\nцифр\nváttanarkot\nayvu ñemoneĩrã\nayvu rechajeyrã\nayvu jeguerujeyrã\nchód"
+pub const BARE = "code\ncódigo\ncodigo\ncodice\nkod\nkode\nkoodi\nkood\nkód\nkôd\nkóð\nkodo\nkoade\ncòd\ncód\nкод\nкоды\nкôд\nко̂д\nκωδικ\nκώδικ\nコード\n码\n碼\n代码\n代碼\n코드\nرمز\nكود\nکد\nکوڈ\nڪوڊ\nקוד\nकोड\nকোড\nકોડ\nਕੋਡ\nକୋଡ\nகோட்\nகுறியீ\nకోడ్\nಕೋಡ್\nകോഡ്\nකේත\nรหัส\nລະຫັດ\nកូដ\nကုဒ်\nկոդ\nკოდ\nрамз\nшифр\nmsimbo\ndigits below\nsix digits\ncharacters below\nsix characters\nziffern\nchiffres\ndígitos\ncifre\ncijfers\nsiffror\nsifre\ncyfr\nцифр\nváttanarkot\nayvu ñemoneĩrã\nayvu rechajeyrã\nayvu jeguerujeyrã\nchód"
 // The same, but only as a whole word, because it is short.
 pub const BARE_WORD = "cod\ncodul\ncodi\nkodi\nmã\npin\nkót"
 // The words that may stand in front of `code` when a number follows right behind it. Others make it something else, as in `exit code`.

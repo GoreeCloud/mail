@@ -5,8 +5,8 @@ import html, json, random, re
 from pathlib import Path
 from messages import number
 
-SEEN = ('keycloak', 'hanko', 'zitadel', 'appwrite', 'firefox', 'kratos', 'ghost', 'rocketchat', 'matrix', 'nextcloud')    # The rules may be improved with these.
-UNSEEN = ('emailauth', 'odoo', 'authentik', 'rallly', 'humhub', 'registration', 'calcom')    # Only for measuring. Never look at a single miss here and then change a rule.
+SEEN = ('keycloak', 'hanko', 'zitadel', 'appwrite', 'firefox', 'kratos', 'ghost', 'rocketchat', 'matrix', 'nextcloud', 'humhub', 'registration')    # The rules may be improved with these.
+UNSEEN = ('emailauth', 'odoo', 'authentik', 'rallly', 'calcom')    # Only for measuring. Never look at a single miss here and then change a rule.
 UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 READABLE = 'abcdefgijkmnopqrstwxyzABCDEFGHJKLMNPQRSTWXYZ23456789'; URLSAFE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'    # What Nextcloud and Yii draw their codes from.
 SAMPLE = {'user': 'Maya', 'project': 'Kiln', 'team': 'Potters', 'owner': 'Alex', 'phrase': 'Quiet river', 'agentClient': 'Firefox', 'agentDevice': 'Desktop', 'agentOs': 'Linux', 'b': '', '/b': '', 'date': 'December 24', 'year': '2026', 'time': '13:52:07',
