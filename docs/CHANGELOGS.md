@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**2026-12-25**
+
+- Parser chosen after a test with hostile messages: mail-parser, in a separate program with fixed limits. The plan to connect it through Codi's C interface was wrong and is corrected.
+- Threat model written. Five more competitors studied.
+
 **2026-12-24**
 
 - Planned at the founder's request: a photo, logo or website icon for every proven sender.

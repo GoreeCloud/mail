@@ -24,9 +24,14 @@
 | **Fastmail** | [Rules on existing mail, masked addresses](https://www.fastmail.com/blog/email-organization-filters/), offline apps, JMAP | A hosted paid service | Filter preview and undo, on any provider |
 | **FairEmail** | [Safe view, unlimited accounts, no tracking](https://github.com/M66B/FairEmail) | Its F-Droid build [cannot use Google sign-in](https://f-droid.org/packages/eu.faircode.email/) | Every build signs in with my own Google project |
 | **Roundcube** | Mature self-hosted webmail | Repeated 2026 flaws in message cleaning, such as [CVE-2026-25916](https://nvd.nist.gov/vuln/detail/CVE-2026-25916) | A hostile message cannot run code or load a picture, even with the cleaner switched off in the test |
-| **Bulwark, Hmelj** | Modern self-hosted webmail | [Bulwark](https://github.com/bulwarkmail/webmail) needs Stalwart. [Hmelj](https://github.com/thehijacker/hmelj) is a web client. Its code is not audited yet | Ordinary IMAP accounts, and real Android and Linux apps |
+| **Bulwark, Hmelj** | Modern self-hosted webmail | [Bulwark](https://github.com/bulwarkmail/webmail) needs Stalwart. [Hmelj](https://github.com/thehijacker/hmelj) is a web client. Its Android app is a shell around the web page | Ordinary IMAP accounts, and real Android and Linux apps |
+| **Outlook** | Sorting, grouping, quick steps, shared mailboxes | The new Windows app [shows ads without a subscription](https://www.microsoft.com/en-gb/microsoft-365/outlook/outlook-for-windows). Other providers' accounts are [synced through Microsoft's cloud](https://learn.microsoft.com/en-us/answers/a/9519290) | No ads. Mail and passwords go only to my server and the provider |
+| **Apple Mail** | [Fills in codes by itself and deletes them after use](https://9to5mac.com/2025/06/16/apples-killer-one-time-code-autofill-feature-gets-even-better-in-ios-26/) | Only on Apple devices | The same few steps for a code on Linux, Android and the web |
+| **eM Client** | Calendar, contacts, tasks and encryption in one app | [Free for two accounts at home](https://canarymail.io/blog/free-email-clients), and snooze is [part of the paid license](https://emclient.com/pricing). No Linux app | Any number of accounts, snooze for everyone, Linux |
+| **Evolution** | Mature, free Linux app with calendar and contacts | [For desktop computers with Unix-like systems](https://www.wikipedia.com/wiki/GNOME_Evolution), so no phone | The same mail, filters and state on phone, Linux and web |
+| **Canary Mail** | Sorting on the device, encryption | Encryption is in the plan for [$100 a year](https://canarymail.io/blog/ad-free-email-client), and the free plan covers two devices. No Linux app | Encryption without a plan, on every device |
 
-Outlook, Apple Mail, eM Client, Evolution and Canary are not studied yet. That is part of phase 0.
+The last five were studied on December 25, 2026 from their own pages and public reports, not by using them. The prices of eM Client and the limits of its free plan come partly from Canary, a competitor.
 
 ## Measured targets
 
