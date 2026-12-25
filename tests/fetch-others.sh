@@ -1,9 +1,9 @@
 #!/bin/sh
-# Downloads the email texts of seventeen open-source projects at fixed revisions, for tests/engine.py --others FOLDER.
+# Downloads the email texts of 22 open-source projects, 20 of them at fixed revisions, for tests/engine.py --others FOLDER.
 # Only text files are fetched. They are read as data, never run, and never copied into this repository.
 # Usage: tests/fetch-others.sh FOLDER          SPDX-License-Identifier: Apache-2.0
 set -eu
-mkdir -p "$1"; cd "$1"
+here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$1"; cd "$1"
 get() {
     name=$1 from=$2 at=$3; shift 3
     git init -q "$name"; git -C "$name" sparse-checkout set --no-cone "$@"
@@ -28,3 +28,7 @@ get rallly lukevella/rallly 5541bd045478ff7428cb716444d963997e3534df '/packages/
 get humhub humhub/twofa 1463bd567800fcdae264ed654b89a4298c7ad3af '/messages/**'
 get registration nextcloud/registration b11421eedc4cc774ce65b517d8887bca4988c826 '/l10n/*.json'
 get calcom calcom/cal.com f54cedca20f59de526c432f06d26e26ecd71b9ee '/packages/i18n/locales/*/common.json'
+get gitlab gitlabhq/gitlabhq d7b9a6176ab4e279465ba3ee09922cde2b74de47 '/locale/*/gitlab.po'
+get documenso documenso/documenso 1af80278910157ec04783552cfeafd2ce017fbad '/packages/lib/translations/*/web.po'
+get espocrm espocrm/espocrm 2b5e94aea610a9c76183a184287272f67961b439 '/application/Espo/Resources/templates/twoFactorCode/**'
+python3 "$here/fetch-packs.py" .

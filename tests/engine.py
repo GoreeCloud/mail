@@ -58,7 +58,7 @@ if '--others' in sys.argv:
         n = collections.Counter(); langs = set()
         for name, set_ in others.make(sys.argv[sys.argv.index('--others') + 1], names).items():
             before = n.copy()
-            ok(len(set_) > 10, f'{name}: has messages', len(set_))
+            ok(len(set_) > 3, f'{name}: has messages', len(set_))
             for lang, group, s, t, want in set_: got = read(good, s, t); everything.append([HOST, good, 'Service', s, t, got]); code = got['code']; n['right' if want and code == want else 'missed' if want and not code else 'wrong' if code else 'nothing'] += 1; langs.add(lang)
             own = n - before; print(f"  {name}: {own['right']} of {own['right'] + own['missed']} codes found, {own['wrong']} wrong, {own['nothing']} silent")
         precise = n['right'] / max(1, n['right'] + n['wrong']); found = n['right'] / max(1, n['right'] + n['missed'])

@@ -6,7 +6,7 @@ from pathlib import Path
 from messages import number
 
 SEEN = ('keycloak', 'hanko', 'zitadel', 'appwrite', 'firefox', 'kratos', 'ghost', 'rocketchat', 'matrix', 'nextcloud', 'humhub', 'registration')    # The rules may be improved with these.
-UNSEEN = ('emailauth', 'odoo', 'authentik', 'rallly', 'calcom')    # Only for measuring. Never look at a single miss here and then change a rule.
+UNSEEN = ('emailauth', 'odoo', 'authentik', 'rallly', 'calcom', 'gitlab', 'documenso', 'moodle', 'wordpress', 'espocrm')    # Only for measuring. Never look at a single miss here and then change a rule.
 UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 READABLE = 'abcdefgijkmnopqrstwxyzABCDEFGHJKLMNPQRSTWXYZ23456789'; URLSAFE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'    # What Nextcloud and Yii draw their codes from.
 SAMPLE = {'user': 'Maya', 'project': 'Kiln', 'team': 'Potters', 'owner': 'Alex', 'phrase': 'Quiet river', 'agentClient': 'Firefox', 'agentDevice': 'Desktop', 'agentOs': 'Linux', 'b': '', '/b': '', 'date': 'December 24', 'year': '2026', 'time': '13:52:07',
@@ -128,11 +128,11 @@ def tongues(home, pattern, read, key, english, name=lambda p: p.stem):
         if d.get(key) and d[key].strip() != english[key].strip(): yield name(p), {**english, **d}
 def load(p): return json.loads(p.read_text(encoding='utf-8'))
 def bare(t): return re.sub(r'\n[ \t]*(\n[ \t]*)+', '\n\n', re.sub(r'(?m)^[ \t]+', '', html.unescape(re.sub(r'<[^>]+>', '', t)))).strip()
-def po(p):
-    """The finished translations of a .po file. Those marked as unsure are left out."""
+def po(p, only=("",)):
+    """The finished translations of a .po file. Those marked as unsure are left out. `only` skips everything without one of these words."""
     d = {}
     for part in re.split(r'\n\s*\n', p.read_text(encoding='utf-8')):
-        if re.search(r'^#,.*fuzzy', part, re.M) or 'msgid_plural' in part: continue
+        if not any(x in part for x in only) or re.search(r'^#,.*fuzzy', part, re.M) or 'msgid_plural' in part: continue
         got = {k: ''.join(json.loads(x) for x in re.findall(r'^"(?:[^"\\]|\\.)*"', '\n'.join(v), re.M)) for k, v in ((m[1], [m[2], m[3]]) for m in re.finditer(r'^(msgid|msgstr) (".*")((?:\n".*")*)', part, re.M))}
         if got.get('msgid') and got.get('msgstr'): d[got['msgid']] = got['msgstr']
     return d
@@ -192,6 +192,35 @@ def calcom(home, r):
             c = number(r, 6); yield lang, s, f(d[s]), lines(f(d['verify_email_email_header']), f(d['hi_user_name']) + '!', f(d['verify_email_by_code_email_body']), c, f(d['happy_scheduling']) + '\n' + f(d['the_calcom_team'])), c
         yield lang, 'link', f(d['verify_email_subject']), lines(f(d['verify_email_email_header']), f(d['hi_user_name']) + '!', f(d['verify_email_email_body']), 'https://kiln.example/api/auth/verify-email?token=' + upper(r, 32)), None
         yield lang, 'password', f(d['reset_password_subject']), lines(f(d['someone_requested_password_reset']), 'https://kiln.example/auth/forgot-password/' + number(r, 8), f(d['password_reset_instructions'])), None
+
+def gitlab(home, r):
+    w = 'IdentityVerification|'; k = [w + x for x in ('Verify your identity', 'Help us protect your account', 'Before you sign in, we need to verify your identity. Enter the following code on the sign-in page.', 'If you have not recently tried to sign into GitLab, we recommend changing your password and setting up Two-Factor Authentication to keep your account safe.', 'Your verification code expires after %{expires_in_minutes} minutes.')]
+    for lang, d in tongues(home, 'locale/*/gitlab.po', lambda p: po(p, (w,)), k[2], {x: x for x in k}, lambda p: p.parent.name):
+        f = lambda x: d[x].removeprefix(w).replace('%{expires_in_minutes}', '60'); c = number(r, 6); yield lang, 'code', f(k[0]), lines(f(k[1]), f(k[2]), c, f(k[3]) + '\n' + f(k[4])), c
+
+def documenso(home, r):
+    k = ('Your two-factor authentication code', 'Your verification code is {code}', 'Verification Code Required', 'Hi {userName}, you need to enter a verification code to complete the document "{documentTitle}".', 'Your verification code:', '{expiresInMinutes, plural, one {This code will expire in # minute.} other {This code will expire in # minutes.}}', "If you didn't request this verification code, you can safely ignore this email.")
+    for lang, d in tongues(home, 'packages/lib/translations/*/web.po', lambda p: po(p, ('erification code', 'erification Code', 'This code will', 'two-factor authentication code')), k[4], {x: x for x in k}, lambda p: p.parent.name):
+        c = number(r, 6); last = re.search(r'other \{([^}]*)\}', d[k[5]]); f = lambda x: braces(d[x], code=c, userName='Maya', documentTitle='Studio lease')
+        yield lang, 'code', d[k[0]], lines(f(k[1]), f(k[2]), f(k[3]), f(k[4]), c, last[1].replace('#', '10') if last else '', f(k[6])), c
+
+def moodle(home, r):
+    def read(p): return {m[1]: re.sub(r"\\(['\\])", r'\1', m[2]) for m in re.finditer(r"^\$string\['([^']+)'\]\s*=\s*'((?:[^'\\]|\\.)*)';", p.read_text(encoding='utf-8'), re.M | re.S)}
+    english = read(home/'en.php') if (home/'en.php').exists() else MOODLE
+    for lang, d in tongues(home, '*.php', read, 'email:message', english):
+        c = number(r, 6); f = lambda k, a='': bare(re.sub(r'\{\$a(?:->(\w+))?\}', lambda m: {'sitename': 'Kiln', 'siteurl': 'https://kiln.example'}.get(m[1], a), d[k]))
+        yield lang, 'code', f('email:subject'), lines(f('email:greeting', 'Maya'), f('email:message'), c, f('email:validity', '30 min') + '\n' + f('email:loginlink', f('email:link')), f('email:revokelink', f('email:stoploginlink')), f('email:ipinfo'), f('email:originatingip', '203.0.113.57'), f('email:geoinfo') + ' Oslo, Norway', f('email:uadescription'), 'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0'), c
+
+def wordpress(home, r):
+    k = ('[%1$s] Login confirmation code: %2$s', 'Please complete the login by entering the verification code below:', 'This code will expire in %d minutes.', "A user from IP address %1$s has successfully authenticated as %2$s. If this wasn't you, please change your password.")
+    for lang, d in tongues(home, '*.po', po, k[1], {x: x for x in k}):
+        c = number(r, 8); f = lambda x, *v: re.sub(r'%(?:(\d)\$)?[sd]', lambda m: v[int(m[1] or 1) - 1], d[x]); yield lang, 'code', f(k[0], 'Kiln', c), lines(d[k[1]], c, f(k[2], '15'), f(k[3], '203.0.113.57', 'maya')), c
+
+def espocrm(home, r):
+    base = home/'application/Espo/Resources/templates/twoFactorCode'; read = lambda p: {'body': p.read_text(encoding='utf-8'), 'subject': (p.parent/'subject.tpl').read_text(encoding='utf-8')}
+    for lang, d in tongues(base, '*/body.tpl', read, 'body', read(base/'en_US/body.tpl'), lambda p: p.parent.name): c = number(r, 7); yield lang, 'code', d['subject'].strip(), bare(fill(d['body'], code=c)), c
+
+MOODLE = {'email:greeting': 'Hello {$a} &#128075;', 'email:message': "Here's your verification code for {$a->sitename} ({$a->siteurl}).", 'email:subject': "Here's your verification code", 'email:validity': 'The code can only be used once and is valid for {$a}.', 'email:loginlink': "Or, if you're on the same device, use this {$a}.", 'email:link': 'verification link', 'email:revokelink': "If this wasn't you, you can {$a}.", 'email:stoploginlink': 'stop this login attempt', 'email:ipinfo': 'Login request details:', 'email:originatingip': "This login request was made from '{$a}'", 'email:geoinfo': 'This request appears to have originated from approximately:', 'email:uadescription': 'Browser identity for this request:'}    # Moodle's packs hold no English.
 
 def make(home, names, seed=241226):
     return {n: [m for m in globals()[n](Path(home)/n, random.Random(seed)) if m[3]] for n in names}
