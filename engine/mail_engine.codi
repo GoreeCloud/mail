@@ -7,7 +7,7 @@ use filters
 use sender
 use snooze
 
-struct Message { value: Text, held: Bool, site: Text, minutes: Int, trust: Text, why: Text }
+pub struct Message { value: Text, held: Bool, site: Text, minutes: Int, trust: Text, why: Text }
 
 // `provider` is the name my mail provider signs its results with, such as `mx.google.com`, or empty if it gives none.
 // `head` is the message's head as it arrived. `name`, `subject` and `text` are already decoded, and `text` is plain text.

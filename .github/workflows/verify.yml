@@ -26,7 +26,7 @@ jobs:
         with:
           persist-credentials: false
           repository: GoreeCloud/codi
-          ref: f9b9a7aba583ac938e039687cb5cc87eca9b02e3
+          ref: 919caae40f948a1c0f038fe3717b5a485d301b6e
           path: codi
       - run: sudo apt-get update && sudo apt-get install -y clang lld
       - run: cargo build --release --locked
@@ -54,7 +54,7 @@ jobs:
   # The service, with a real PostgreSQL, a made-up Identity, and then the real engine that Identity is built from.
   service:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -63,13 +63,16 @@ jobs:
         with:
           persist-credentials: false
           repository: GoreeCloud/codi
-          ref: f9b9a7aba583ac938e039687cb5cc87eca9b02e3
+          ref: 919caae40f948a1c0f038fe3717b5a485d301b6e
           path: codi
-      - run: sudo apt-get update && sudo apt-get install -y clang postgresql
+      - run: sudo apt-get update && sudo apt-get install -y clang postgresql dovecot-imapd && sudo systemctl disable --now dovecot
       - run: cargo build --release --locked
         working-directory: codi
-      - run: codi/target/release/codi format --check service/*.codi
+      - run: codi/target/release/codi format --check service/*.codi && cd service && ../codi/target/release/codi lock --check
       - run: python3 tests/service.py codi
+      # Fetching mail, from a real mail server and from made-up ones. The name leads to this computer only here.
+      - run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1 && cargo build --release --locked --manifest-path reader/Cargo.toml
+      - run: echo '127.0.0.1 imap.kiln.example' | sudo tee -a /etc/hosts && python3 tests/fetch.py codi reader/target/release/mail-reader
       - run: docker pull --quiet "$IMAGE" && python3 tests/service_identity.py codi "$IMAGE"
         env:
           IMAGE: quay.io/keycloak/keycloak@sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17

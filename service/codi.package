@@ -1,0 +1,3 @@
+package mail_service "0.1.0"
+
+use mail_engine from "../engine"

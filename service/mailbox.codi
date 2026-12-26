@@ -1,0 +1,203 @@
+// The folders and messages of a person, as they are kept here. SPDX-License-Identifier: Apache-2.0
+//
+// What a message says is locked with the key of its person before it reaches the database, and so are the names of folders. A message
+// is kept once, however many folders it is in. That is also why nothing arrives twice after a connection broke or a folder moved.
+use mail_engine
+use std.hash
+use std.json
+use std.net
+use std.postgres
+use std.sealing
+use std.sql
+use std.tasks
+use std.time
+use imap
+use people
+use tables
+
+pub struct Keeper { pub db: postgres.Database, pub me: people.Person, pub account: Int, pub reader: Reader }
+// The program that reads messages, and the name that the mail provider of this account signs its results with.
+pub struct Reader { pub host: Text, pub port: Int, pub provider: Text }
+// A folder as it was when everything in it was here.
+pub struct Known { pub id: Int, pub name: Text, pub role: Text, pub validity: Int, pub state: Int, pub next: Int, pub held: Int }
+pub struct Place { pub uid: Int, pub flags: Int, pub words: Text }
+
+fn about_name(id: Int) -> Text = "folder {id}, name"
+fn about_words(folder: Int, uid: Int) -> Text = "folder {folder}, labels of {uid}"
+fn about(account: Int, mark: Text, what: Text) -> Text = "account {account}, message {mark}, {what}"
+fn Keeper.work[T](k: Keeper, work: fn(postgres.Database) -> T!) -> T! = tables.for_person(k.db, k.me.id, work)
+
+pub fn Keeper.folders(k: Keeper) -> List[Known]! {
+    var out: List[Known] = []
+    for r in try k.work(fn(t) = t.rows("select id, name, role, validity, state, next_uid, held from folders where account = {k.account} and person = {k.me.id} and name is not null order by id")) {
+        let id = try r.int("id")
+        out.push(Known { id: id, name: try k.me.key.open(try r.bytes("name"), about_name(id)), role: try r.text("role"), validity: try r.int("validity"), state: try r.int("state"), next: try r.int("next_uid"), held: try r.int("held") })
+    }
+    return out
+}
+pub fn Keeper.new_folder(k: Keeper, f: imap.Folder, validity: Int) -> Known! uses random = k.work(fn(t) -> Known! {
+    let id = try (try (try t.first("insert into folders (person, account, role, validity) values ({k.me.id}, {k.account}, {f.role}, {validity}) returning id")).or_fail("the new folder is not there")).int("id")
+    let d = try t.run("update folders set name = {sql.bytes(try k.me.key.seal(f.name, about_name(id)))} where id = {id} and person = {k.me.id}")
+    return Known { id: id, name: f.name, role: f.role, validity: validity, state: 0, next: 0, held: 0 }
+})
+pub fn Keeper.rename(k: Keeper, id: Int, f: imap.Folder) -> ! uses random {
+    let d = try k.work(fn(t) -> postgres.Done! = t.run("update folders set name = {sql.bytes(try k.me.key.seal(f.name, about_name(id)))}, role = {f.role} where id = {id} and person = {k.me.id}"))
+}
+// The server gave new numbers to everything in a folder. The messages stay, and find their places again.
+pub fn Keeper.renumber(k: Keeper, id: Int, validity: Int) -> ! = k.work(fn(t) -> ! {
+    let a = try t.run("delete from places where folder = {id} and person = {k.me.id}")
+    let b = try t.run("update folders set validity = {validity}, state = 0, next_uid = 0, held = 0 where id = {id} and person = {k.me.id}")
+})
+pub fn Keeper.complete(k: Keeper, id: Int, b: imap.Box) -> ! {
+    let d = try k.work(fn(t) = t.run("update folders set state = {b.state}, next_uid = {b.next}, held = {b.count} where id = {id} and person = {k.me.id}"))
+}
+pub fn Keeper.drop_folder(k: Keeper, id: Int) -> ! { let d = try k.work(fn(t) = t.run("delete from folders where id = {id} and person = {k.me.id}")) }
+
+pub fn Keeper.places(k: Keeper, folder: Int) -> List[Place]! {
+    var out: List[Place] = []
+    for r in try k.work(fn(t) = t.rows("select uid, flags, words from places where folder = {folder} and person = {k.me.id}")) {
+        let uid = try r.int("uid")
+        let words = match try r.maybe_bytes("words") { Some(w) => try k.me.key.open(w, about_words(folder, uid)), None => "" }
+        out.push(Place { uid: uid, flags: try r.int("flags"), words: words })
+    }
+    return out
+}
+fn Keeper.lock_words(k: Keeper, folder: Int, uid: Int, words: Text) -> sql.Value! uses random = if words == "" { sql.Value.Null } else { sql.bytes(try k.me.key.seal(words, about_words(folder, uid))) }
+// What changed about messages that are here already, and what is no longer in the folder.
+pub fn Keeper.change(k: Keeper, folder: Int, marks: List[imap.Mark], left: List[Int]) -> ! uses random {
+    if marks.len == 0 and left.len == 0 { return }
+    try k.work(fn(t) -> ! {
+        for m in marks { let d = try t.run("update places set flags = {m.flags}, words = {try k.lock_words(folder, m.uid, m.words)} where folder = {folder} and uid = {m.uid} and person = {k.me.id}") }
+        let list = left.map(fn(u) = "{u}").join(",")
+        if left.len > 0 { let d = try t.run("delete from places where folder = {folder} and person = {k.me.id} and uid = any (string_to_array({list}, {","})::bigint[])") }
+    })
+}
+
+// A name for a message that only its own words give. Nobody without the key can check whether somebody got a certain message.
+fn Keeper.mark(k: Keeper, raw: Text, size: Int) -> Text uses secrets = hash.sha256("mail, mark of a message\n" + expose(k.me.key.text()) + "\n{size} " + hash.sha256(raw))
+
+// Whether the message with this number is the one that is kept for that place.
+pub fn Keeper.is_same(k: Keeper, folder: Int, m: imap.Message) -> Bool! uses secrets {
+    let r = try k.work(fn(t) = t.first("select m.mark as mark from places p join messages m on m.id = p.message where p.folder = {folder} and p.uid = {m.uid} and p.person = {k.me.id}"))
+    return match r { Some(r) => try r.text("mark") == k.mark(m.raw, m.size), None => false }
+}
+
+// Keeps one message, together with its place. Both are there afterwards, or neither.
+pub fn Keeper.keep(k: Keeper, folder: Int, m: imap.Message, seen: imap.Mark) -> ! uses net.connect, clock, random, secrets {
+    let mark = k.mark(m.raw, m.size)
+    let words = try k.lock_words(folder, m.uid, seen.words)
+    let had = try k.work(fn(t) = t.first("select id from messages where account = {k.account} and mark = {mark} and person = {k.me.id}"))
+    // Reading takes a moment, so it is not done while the database waits.
+    let read = if had.is_some() { nothing_read("") } else { k.read(m.raw, m.at) }
+    let raw = if had.is_some() { "" } else { try k.me.key.seal(m.raw, about(k.account, mark, "as it came")) }
+    let card = match read.card { Some(c) => sql.bytes(try k.me.key.seal(c, about(k.account, mark, "card"))), None => sql.Value.Null }
+    let code = match read.code { Some(c) => sql.bytes(try k.me.key.seal(c, about(k.account, mark, "code"))), None => sql.Value.Null }
+    try k.work(fn(t) -> ! {
+        let id = match had {
+            Some(r) => try r.int("id")
+            None => {
+                let new = try t.run("insert into messages (person, account, mark, at, size, whole, raw, card, trouble, code, code_until) values ({k.me.id}, {k.account}, {mark}, {m.at.text()}::timestamptz, {m.size}, {m.raw.len >= m.size}, {sql.bytes(raw)}, {card}, {read.trouble}, {code}, {read.until}::timestamptz) on conflict (account, mark) do nothing")
+                try (try (try t.first("select id from messages where account = {k.account} and mark = {mark} and person = {k.me.id}")).or_fail("the new message is not there")).int("id")
+            }
+        }
+        let a = try t.run("insert into places (person, folder, uid, message, flags, words) values ({k.me.id}, {folder}, {m.uid}, {id}, {seen.flags}, {words}) on conflict (folder, uid) do update set message = excluded.message, flags = excluded.flags, words = excluded.words")
+        let b = try t.run("update messages set gone = null where id = {id} and person = {k.me.id} and gone is not null")
+    })
+}
+
+// After a look into all folders. A message that is in none of them is kept for 30 more days, in case that the server made a mistake.
+pub fn Keeper.tidy(k: Keeper) -> ! {
+    try k.work(fn(t) -> ! {
+        let a = try t.run("delete from messages where account = {k.account} and person = {k.me.id} and gone < now() - interval '30 days'")
+        let b = try t.run("update messages m set gone = now(), code = null, code_until = null where m.account = {k.account} and m.person = {k.me.id} and m.gone is null and not exists (select from places p where p.message = m.id)")
+    })
+}
+
+struct Read { card: Option[Text], trouble: Option[Text], code: Option[Text], until: Option[Text] }
+fn nothing_read(why: Text) -> Read = Read { card: Option.None, trouble: if why == "" { Option.None } else { Option.Some(why) }, code: Option.None, until: Option.None }
+
+// Has a message read by the program that is locked in for that, and looks for a code.
+fn Keeper.read(k: Keeper, raw: Text, at: time.Time) -> Read uses net.connect, clock {
+    let answer = ask(k.reader, raw) catch why { return nothing_read("unavailable") }
+    let j = json.parse(answer) catch why { return nothing_read("unavailable") }
+    match j.get("error") { Some(e) => { return nothing_read(part(j, "error")) }, None => {} }
+    let from = match j.get("from") { Some(v) => match v { List(l) => l.first().otherwise(json.Json.Null), _ => json.Json.Null }, None => json.Json.Null }
+    let head = match j.get("head") { Some(v) => match v { Number(n) => if n >= 0 and n <= raw.len { n } else { raw.len }, _ => raw.len }, None => raw.len }
+    let body = if part(j, "text").trim() != "" { part(j, "text") } else { part(j, "html_text") }
+    // A mistake in the rules for codes must not keep a message away.
+    let m = tasks.alone(fn() = mail_engine.Message.read(k.reader.provider, raw.slice(0, head), part(from, "name"), part(j, "subject"), body)) catch why { return Read { card: Option.Some(json.write(card(j, "unchecked", "engine", false, "", 0), 0)), trouble: Option.None, code: Option.None, until: Option.None } }
+    let until = at.plus((if m.minutes() > 0 and m.minutes() < 1440 { m.minutes() } else { 60 }) * time.MINUTE)
+    let offered = m.code() != "" and until.ns > time.now().ns
+    let shown = json.write(card(j, m.trust(), m.reason(), m.held(), m.site(), m.minutes()), 0)
+    return Read { card: Option.Some(shown), trouble: Option.None, code: if offered { Option.Some(m.code()) } else { Option.None }, until: if offered { Option.Some(until.text()) } else { Option.None } }
+}
+// What a list shows, and what puts messages into conversations. The rest is read again when somebody opens the message.
+fn card(j: json.Json, trust: Text, reason: Text, held: Bool, site: Text, minutes: Int) -> json.Json {
+    var out: List[json.Field] = []
+    for name in ["subject", "from", "to", "date", "time", "message_id", "in_reply_to", "references", "thread_name", "list_id", "preview", "missing", "damaged"] { match j.get(name) { Some(v) => out.push(json.field(name, v)), None => {} } }
+    let files = match j.get("attachments") { Some(v) => match v { List(l) => l.filter(fn(a) = match a.get("inline") { Some(i) => i != json.Json.Bool(true), None => true }).len, _ => 0 }, None => 0 }
+    out.push(json.field("files", json.Json.Number(files)))
+    out.push(json.field("trust", json.Json.Text(trust)))
+    out.push(json.field("reason", json.Json.Text(reason)))
+    out.push(json.field("code_held", json.Json.Bool(held)))
+    out.push(json.field("site", json.Json.Text(site)))
+    out.push(json.field("minutes", json.Json.Number(minutes)))
+    return json.Json.Object(out)
+}
+fn part(j: json.Json, name: Text) -> Text = match j.get(name) { Some(v) => match v { Text(t) => t, _ => "" }, None => "" }
+fn ask(r: Reader, raw: Text) -> Text! uses net.connect, clock {
+    var to = net.plain(r.host, r.port)
+    to.limit = 10000
+    return tasks.within(90000, fn() = net.connect(to, fn(c) -> Text! {
+        try c.send("message {raw.len}\n")
+        try c.send(raw)
+        return c.read_all(64000000)
+    }))
+}
+// Messages that came while that program was away.
+pub fn Keeper.read_again(k: Keeper) -> ! uses net.connect, clock, random {
+    for row in try k.work(fn(t) = t.rows("select id from messages where account = {k.account} and person = {k.me.id} and card is null and trouble = 'unavailable' and gone is null order by at desc limit 1000")) {
+        let id = try row.int("id")
+        let r = match try k.work(fn(t) = t.first("select mark, raw, at::text as at from messages where id = {id} and person = {k.me.id}")) { Some(r) => r, None => { continue } }
+        let mark = try r.text("mark")
+        let at = time.parse(rfc(try r.text("at"))) catch _ { time.now() }
+        let read = k.read(try k.me.key.open(try r.bytes("raw"), about(k.account, mark, "as it came")), at)
+        if read.trouble == Option.Some("unavailable") { return }
+        let card = match read.card { Some(c) => sql.bytes(try k.me.key.seal(c, about(k.account, mark, "card"))), None => sql.Value.Null }
+        let code = match read.code { Some(c) => sql.bytes(try k.me.key.seal(c, about(k.account, mark, "code"))), None => sql.Value.Null }
+        let d = try k.work(fn(t) = t.run("update messages set card = {card}, trouble = {read.trouble}, code = {code}, code_until = {read.until}::timestamptz where id = {id} and person = {k.me.id}"))
+    }
+}
+// PostgreSQL writes "2026-12-26 10:20:30+00".
+fn rfc(t: Text) -> Text = t.split(" ").join("T").split("+00").join("Z")
+
+// For the apps.
+fn number(name: Text, n: Int) -> json.Field = json.field(name, json.Json.Number(n))
+fn words(name: Text, t: Option[Text]) -> json.Field = json.field(name, match t { Some(x) => json.Json.Text(x), None => json.Json.Null })
+pub fn folders(db: postgres.Database, me: people.Person, account: Int) -> json.Json! {
+    var out: List[json.Json] = []
+    for r in try tables.for_person(db, me.id, fn(t) = t.rows("select f.id, f.name, f.role, count(p.uid) as messages, count(p.uid) filter (where p.flags & 1 = 0) as unread from folders f left join places p on p.folder = f.id where f.account = {account} and f.person = {me.id} and f.name is not null group by f.id order by f.id")) {
+        let id = try r.int("id")
+        out.push(json.Json.Object([number("id", id), words("name", Option.Some(imap.shown(try me.key.open(try r.bytes("name"), about_name(id))))), words("role", Option.Some(try r.text("role"))), number("messages", try r.int("messages")), number("unread", try r.int("unread"))]))
+    }
+    return json.Json.List(out)
+}
+// The newest messages of a folder that are older than `before`, which is the `id` of the last one that was shown.
+pub fn messages(db: postgres.Database, me: people.Person, folder: Int, before: Option[Int]) -> json.Json! {
+    var out: List[json.Json] = []
+    for r in try tables.for_person(db, me.id, fn(t) = t.rows("select m.id, m.account, m.mark, m.at::text as at, m.size, m.whole, m.card, m.trouble, case when m.code_until > now() then m.code end as code, p.uid, p.flags, p.words from places p join messages m on m.id = p.message where p.folder = {folder} and p.person = {me.id} and ({before}::bigint is null or (m.at, m.id) < (select b.at, b.id from messages b where b.id = {before}::bigint)) order by m.at desc, m.id desc limit 50")) {
+        let mark = try r.text("mark")
+        let account = try r.int("account")
+        let open = fn(name: Text, what: Text) -> Option[Text]! = match try r.maybe_bytes(name) { Some(x) => Option.Some(try me.key.open(x, about(account, mark, what))), None => Option.None }
+        let labels = match try r.maybe_bytes("words") { Some(w) => (try me.key.open(w, about_words(folder, try r.int("uid")))).split("\n"), None => [] }
+        let card = match try open("card", "card") { Some(c) => try json.parse(c), None => json.Json.Null }
+        out.push(json.Json.Object([number("id", try r.int("id")), words("at", Option.Some(rfc(try r.text("at")))), number("size", try r.int("size")), json.field("whole", json.Json.Bool(try r.bool("whole"))), number("flags", try r.int("flags")),
+            json.field("labels", json.texts(labels)), words("trouble", try r.maybe_text("trouble")), words("code", try open("code", "code")), json.field("card", card)]))
+    }
+    return json.Json.List(out)
+}
+// A message exactly as it came, or as much of it as is kept here.
+pub fn original(db: postgres.Database, me: people.Person, id: Int) -> Option[Text]! = match try tables.for_person(db, me.id, fn(t) = t.first("select account, mark, raw from messages where id = {id} and person = {me.id}")) {
+    Some(r) => Option.Some(try me.key.open(try r.bytes("raw"), about(try r.int("account"), try r.text("mark"), "as it came")))
+    None => Option.None
+}
