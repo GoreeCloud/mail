@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**2026-12-26**
+
+- [The service](SERVICE.md), first part: people sign in with GoreeCloud Identity if they have the role for Mail, and keep their mail accounts. The program and the database both check that nobody sees anything of somebody else. It does not fetch mail yet.
+
 **2026-12-25**
 
 - [Reading a message](READER.md): a small program that reads each message in a locked process of its own, with fixed limits. Not used by a service yet.
@@ -28,6 +32,6 @@
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.9 |
+| Internal document revision | rev.10 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T23:11:18+00:00 |
+| Last edited | 2026-12-26T09:52:15+00:00 |

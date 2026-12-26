@@ -1,12 +1,14 @@
 # Implemented features
 
-There is no app, service, build or release yet.
+There is no app, build or release yet, and the service is not installed anywhere.
 
 | Capability | State | Evidence |
 | --- | --- | --- |
 | Finding sign-in codes | Development. On its first try with real mail it offered 14 of 18 codes exactly right; those faults are fixed. In four exams with unseen messages by other projects, every stamp was right, and 93.2%, 91.0%, 74.3% and then 99.0% of codes were found. The goal is 95%. The third exam had codes in capital and small letters, which are now found too, but less surely | [Code engine](CODE-ENGINE.md), `tests/engine.py` |
 | Proving the sender and holding codes back | Development. Tested with 28 kinds of failed sender | The same |
 | Filtering, sorting, grouping and snooze times | Development. The rules only: nothing acts on mail yet. 9,743 checks | [Organizing](ORGANIZING.md), `tests/organize.py` |
+| Signing in with GoreeCloud Identity | Development. Only with the role that the one who runs the server gives. Nobody can make an account | [The service](SERVICE.md), `tests/service.py`, `tests/service_identity.py` |
+| Keeping people apart | Development. Checked by the program and again by the database. A key for each person | [The service](SERVICE.md), `tests/service.py` |
 | Reading a hostile message safely | Development. Each message is read in a locked process of its own, with fixed limits. No service uses it yet | [Reading a message](READER.md), `tests/reader.py` |
 
 Tested on Linux, WebAssembly and one Android 17 phone. The reader runs on Linux only.
@@ -16,6 +18,6 @@ A feature is listed here only when a test drives it, with the version, platform 
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.7 |
+| Internal document revision | rev.8 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T23:11:18+00:00 |
+| Last edited | 2026-12-26T09:52:15+00:00 |

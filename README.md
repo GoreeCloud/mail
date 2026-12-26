@@ -8,7 +8,7 @@ A private, self-hosted email app for a household, on Linux, Android and the web.
 
 It is free and open source. There are no ads, trackers or paid features.
 
-> **Early development.** The [code engine](docs/CODE-ENGINE.md) exists and is tested on Linux, WebAssembly and Android. The [program that reads messages](docs/READER.md) exists too. There is no app, service, build or release yet.
+> **Early development.** The [code engine](docs/CODE-ENGINE.md) exists and is tested on Linux, WebAssembly and Android. The [program that reads messages](docs/READER.md) exists too. The first part of the [service](docs/SERVICE.md) can sign people in. There is no app, build or release yet.
 
 ## What will set it apart
 
@@ -40,6 +40,7 @@ The reasons are in [Architecture](docs/ARCHITECTURE.md).
 - [Competitive objectives](docs/COMPETITIVE-OBJECTIVES.md) and [objectives](docs/OBJECTIVES.md)
 - [Code engine](docs/CODE-ENGINE.md)
 - [Reading a message](docs/READER.md)
+- [The service](docs/SERVICE.md)
 - [Filtering, sorting, grouping and snoozing](docs/ORGANIZING.md)
 - [Integrations](docs/INTEGRATIONS.md)
 - [Security and privacy](SECURITY.md)
@@ -56,6 +57,6 @@ You will run Mail on your own server, with your own accounts and developer crede
 | Document control | Value |
 | --- | --- |
 | Status | Early development |
-| Internal document revision | rev.6 |
+| Internal document revision | rev.7 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T23:11:18+00:00 |
+| Last edited | 2026-12-26T09:52:15+00:00 |

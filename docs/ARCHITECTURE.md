@@ -15,6 +15,8 @@ Web app and PWA       ─┘                              ├─ PostgreSQL and 
 
 The apps and the service speak JMAP ([RFC 8620](https://www.rfc-editor.org/rfc/rfc8620), [RFC 8621](https://www.rfc-editor.org/rfc/rfc8621)). It already covers changes, labels, search, sending and push. A future mail server that speaks JMAP can be added as another account type without rewriting the apps.
 
+The service exists in its first part, see [The service](SERVICE.md).
+
 ## Stack
 
 | Part | Choice | Reason |
@@ -89,6 +91,6 @@ The provider stays the authority for mail, and Mail's copy can be rebuilt. Setti
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T23:11:18+00:00 |
+| Last edited | 2026-12-26T09:52:15+00:00 |

@@ -1,0 +1,71 @@
+// What the person who runs the server decides, from one JSON file. Secrets are in files of their own. SPDX-License-Identifier: Apache-2.0
+use std.files
+use std.json
+use std.openid
+use std.postgres
+use std.sealing
+use std.signatures
+
+pub struct Settings { file: json.Json }
+
+pub fn read(path: Text) -> Settings! uses fs.read {
+    let whole = try json.parse((try files.read_target(path, 100000)).data)
+    return Settings { file: whole }
+}
+// A value such as `database.host`.
+fn Settings.at(s: Settings, name: Text) -> Option[json.Json] {
+    var now = s.file
+    for part in name.split(".") { match now.get(part) { Some(v) => { now = v }, None => { return Option.None } } }
+    return Option.Some(now)
+}
+pub fn Settings.maybe(s: Settings, name: Text) -> Option[Text]! = match s.at(name) {
+    Some(v) => match v { Text(t) => Option.Some(t), _ => { fail "the setting `{name}` has to be a text" } }
+    None => Option.None
+}
+pub fn Settings.text(s: Settings, name: Text) -> Text! {
+    let t = (try s.maybe(name)).otherwise("")
+    if t == "" { fail "the setting `{name}` is missing" }
+    return t
+}
+pub fn Settings.number(s: Settings, name: Text, otherwise: Int) -> Int! = match s.at(name) {
+    Some(v) => match v { Number(n) => n, _ => { fail "the setting `{name}` has to be a whole number" } }
+    None => otherwise
+}
+pub fn Settings.yes(s: Settings, name: Text) -> Bool! = match s.at(name) {
+    Some(v) => match v { Bool(b) => b, _ => { fail "the setting `{name}` has to be true or false" } }
+    None => false
+}
+
+// A secret has a file of its own, which nobody but its owner and group may read.
+fn Settings.kept(s: Settings, name: Text) -> Secret[Text]! uses fs.read {
+    let path = try s.text(name)
+    let f = try files.read_target(path, 20000)
+    if f.info.mode % 8 != 0 { fail "everybody on this computer can read the file of `{name}`; take that away with chmod o= " + path }
+    return secret(f.data.trim())
+}
+pub fn Settings.main_key(s: Settings) -> sealing.Key! uses fs.read = sealing.key(try s.kept("main_key_file"))
+
+// The address that people type, without a `/` at its end.
+pub fn Settings.home(s: Settings) -> Text! {
+    let h = try s.text("home")
+    if not h.starts_with("https://") or h.slice(8, h.len).contains("/") or h.len < 9 { fail "the setting `home` has to look like https://mail.example" }
+    return h
+}
+
+pub fn Settings.identity(s: Settings) -> openid.Website! uses fs.read {
+    let key = try signatures.private_key(try s.kept("identity.key_file"))
+    var w = try openid.website(try s.text("identity.issuer"), try s.text("identity.name"), try s.home() + "/signed-in", key)
+    // GoreeCloud Identity sends the name with "openid" alone. Others may need "openid profile email".
+    w.scopes = (try s.maybe("identity.scopes")).otherwise("openid").split(" ")
+    return match try s.maybe("identity.trust_file") { Some(path) => w.trusting((try files.read_target(path, 100000)).data), None => w }
+}
+
+// `who` is "database" for the service, and "owner" for changes to the tables. The service itself never gets the owner's password.
+pub fn Settings.database(s: Settings, who: Text) -> postgres.Server! uses fs.read {
+    var to = postgres.at(try s.text("database.host"), try s.text("database.name"), try s.text(who + ".user"))
+    to.port = try s.number("database.port", 5432)
+    to.plain = try s.yes("database.plain")
+    to.most = 16
+    to = to.with_password(try s.kept(who + ".password_file"))
+    return match try s.maybe("database.trust_file") { Some(path) => to.trusting((try files.read_target(path, 100000)).data), None => to }
+}

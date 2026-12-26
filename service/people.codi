@@ -1,0 +1,96 @@
+// Who may use Mail, and who is signed in. Nobody can make an account here. SPDX-License-Identifier: Apache-2.0
+use std.http
+use std.json
+use std.openid
+use std.postgres
+use std.sealing
+use std.sessions
+use std.sql
+use std.time
+use tables
+
+pub struct Person { pub id: Int, pub name: Text, pub email: Option[Text], pub key: sealing.Key }
+// The role at GoreeCloud Identity that lets somebody in. The person who runs the server gives it. Identity sends the roles that
+// somebody has in this one app, as a list named `roles`.
+const ROLE = "mailUser"
+
+fn about(identity: Text) -> Text = "key of the person {identity}"
+fn is_let_in(p: openid.Person) -> Bool = match p.token.claims.get("roles").otherwise(json.Json.Null) { List(l) => l.any(fn(x) = match x { Text(t) => t == ROLE, _ => false }), _ => false }
+fn short(t: Text) -> Text {
+    if t.len <= 200 { return t }
+    var out = ""
+    for c in t.chars() { if out.len + c.len > 200 { return out }; out += c }
+    return out
+}
+
+// Somebody has proved at Identity who they are. Gives the number of that person, or nothing if they have no access. The first
+// time, this prepares their own key. It never lets in anybody whom Identity did not name for Mail.
+pub fn welcome(db: postgres.Database, main: sealing.Key, p: openid.Person) -> Option[Int]! uses random {
+    let mine = sealing.new_key()
+    let kept = try main.seal_key(mine, about(p.id))
+    let let_in = is_let_in(p)
+    let name = short(p.name.otherwise(p.token.text("preferred_username").otherwise("")))
+    return tables.for_identity(db, p.id, fn(t) -> Option[Int]! {
+        let had = try t.first("select id, blocked from people where identity = {p.id}")
+        match had {
+            Some(r) => {
+                let id = try r.int("id")
+                if not let_in or try r.bool("blocked") {
+                    // Whoever lost the right to be here is also signed out everywhere else.
+                    let said = try t.first("select set_config('mail.person', {"{id}"}, true) as said")
+                    let ended = try t.run("delete from sessions where person = {id}")
+                    return Option.None
+                }
+                let d = try t.run("update people set name = {name}, email = {p.email}, seen = now() where id = {id}")
+                return Option.Some(id)
+            }
+            None => {
+                if not let_in { return Option.None }
+                let new = try (try t.first("insert into people (identity, name, email, key) values ({p.id}, {name}, {p.email}, {sql.bytes(kept)}) returning id")).or_fail("the new person is not there")
+                return Option.Some(try new.int("id"))
+            }
+        }
+    })
+}
+
+// The person of a request, if somebody is signed in and still welcome.
+pub fn of(db: postgres.Database, main: sealing.Key, s: sessions.Sessions, r: http.Request) -> Option[Person]! uses clock {
+    let id = match try s.of(r) { Some(x) => try x.who.parse_int(), None => { return Option.None } }
+    let row = try tables.for_person(db, id, fn(t) = t.first("select identity, name, email, key from people where id = {id} and not blocked"))
+    return match row {
+        Some(p) => Option.Some(Person { id: id, name: try p.text("name"), email: try p.maybe_text("email"), key: try main.open_key(try p.bytes("key"), about(try p.text("identity"))) })
+        None => Option.None
+    }
+}
+// Identity says that somebody has signed out there, or was signed out.
+pub fn ended(db: postgres.Database, identity: Text) -> ! {
+    let row = try tables.for_identity(db, identity, fn(t) = t.first("select id from people where identity = {identity}"))
+    match row {
+        Some(p) => { let id = try p.int("id"); let d = try tables.for_person(db, id, fn(t) = t.run("delete from sessions where person = {id}")) }
+        None => {}
+    }
+}
+
+// Where `std.sessions` keeps who is signed in. Each piece of work says what it is about, so the database can check it.
+pub fn store(db: postgres.Database) -> sessions.Store = sessions.Store {
+    add: fn(x) -> ! { let who = try x.who.parse_int(); let d = try tables.for_person(db, who, fn(t) = t.run("insert into sessions (id, person, since, seen) values ({x.id}, {who}, {x.since.ns}, {x.seen.ns})")) },
+    find: fn(id) -> Option[sessions.Session]! = match try tables.for_session(db, id, fn(t) = t.first("select id, person, since, seen from sessions where id = {id}")) { Some(r) => Option.Some(try session(r)), None => Option.None },
+    all: fn(who) -> List[sessions.Session]! {
+        let id = try who.parse_int()
+        var out: List[sessions.Session] = []
+        for r in try tables.for_person(db, id, fn(t) = t.rows("select id, person, since, seen from sessions where person = {id}")) { out.push(try session(r)) }
+        return out
+    },
+    remove: fn(id) -> ! { let d = try tables.for_session(db, id, fn(t) = t.run("delete from sessions where id = {id}")) },
+    tidy: fn(seen, since) -> ! { let d = try db.first("select tidy_sessions({seen.ns}, {since.ns})") },
+    touch: fn(id, now) -> ! { let d = try tables.for_session(db, id, fn(t) = t.run("update sessions set seen = {now.ns} where id = {id} and seen < {now.ns}")) }
+}
+fn session(r: sql.Row) -> sessions.Session! = sessions.Session { id: try r.text("id"), who: "{try r.int("person")}", since: time.Time { ns: try r.int("since") }, seen: time.Time { ns: try r.int("seen") } }
+
+// For the person who runs the server, with the owner's password.
+pub fn list(db: postgres.Database) -> List[sql.Row]! = db.rows("select id, name, email, blocked, seen::text as seen, (select count(*) from accounts a where a.person = p.id) as accounts from people p order by id")
+pub fn block(db: postgres.Database, id: Int, blocked: Bool) -> Bool! = db.change(fn(t) -> Bool! {
+    let d = try t.run("update people set blocked = {blocked} where id = {id}")
+    if blocked { let e = try t.run("delete from sessions where person = {id}") }
+    return d.changed == 1
+})

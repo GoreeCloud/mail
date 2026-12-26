@@ -1,0 +1,133 @@
+// The Mail service. SPDX-License-Identifier: Apache-2.0
+//
+//     mail-service keys FOLDER           makes the main key and the key for Identity, and says what to register there
+//     mail-service upgrade SETTINGS      brings the tables up to date, with the owner's password
+//     mail-service people SETTINGS       lists who uses Mail
+//     mail-service block SETTINGS ID     signs somebody out at once and keeps them out. `allow` takes that back
+//     mail-service serve SETTINGS        runs the service, with a user that owns nothing
+use std.files
+use std.http
+use std.json
+use std.net
+use std.openid
+use std.postgres
+use std.sealing
+use std.sessions
+use std.signatures
+use std.time
+use accounts
+use people
+use settings
+use tables
+
+struct Parts { db: postgres.Database, main: sealing.Key, id: openid.Service, s: sessions.Sessions, home: Text }
+
+fn say(what: Text, status: Int) -> http.Response = http.json(json.Json.Object([json.field("error", json.Json.Text(what))])).with_status(status)
+fn done() -> http.Response = http.json(json.Json.Object([json.field("ok", json.Json.Bool(true))]))
+// Everything here is private, so nobody on the way may keep it.
+fn private(r: http.Response) -> http.Response = r.with_header("Cache-Control", "no-store").with_header("X-Content-Type-Options", "nosniff").with_header("Referrer-Policy", "no-referrer").with_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+
+fn answer(x: Parts) -> fn(http.Request) -> http.Response! uses net.connect, clock, random, io = fn(r) -> http.Response! {
+    if r.path == "/health" { let up = try x.db.first("select 1 as up"); return http.plain("ok\n") }
+    if r.path == "/in" and r.method == "GET" { return x.id.start(r, r.param("to").otherwise("/")) }
+    if r.path == "/signed-in" and r.method == "GET" {
+        return private(try x.id.finish(r, fn(p) = come_in(x, r, p), fn(why) = http.plain(why + "\n").with_status(400)))
+    }
+    if r.path == "/out" and r.method == "POST" { return x.s.end(r, try x.id.leave(x.home + "/")) }
+    if r.path == "/ended" { return x.id.ended(r, fn(who) = people.ended(x.db, who)) }
+    if r.path.starts_with("/api/") { return private(try api(x, r)) }
+    return http.not_found()
+}
+
+fn come_in(x: Parts, r: http.Request, p: openid.Person) -> http.Response! uses clock, random, io {
+    let id = match try people.welcome(x.db, x.main, p) {
+        Some(id) => id
+        None => {
+            print("refused: somebody without access")
+            return http.plain("You have no access to Mail on this server. Only the person who runs it can give it to you.\n").with_status(403)
+        }
+    }
+    print("signed in: person {id}")
+    return x.s.start(r, "{id}", http.redirect(p.to))
+}
+
+fn api(x: Parts, r: http.Request) -> http.Response! uses clock, random {
+    let me = match try people.of(x.db, x.main, x.s, r) { Some(p) => p, None => { return say("signed_out", 401) } }
+    let parts = r.path.split("/")
+    let what = parts[2]
+    if parts.len == 3 and r.method == "GET" {
+        if what == "me" { return http.json(json.Json.Object([json.field("name", json.Json.Text(me.name)), json.field("email", match me.email { Some(e) => json.Json.Text(e), None => json.Json.Null })])) }
+        if what == "accounts" { return http.json(try accounts.list(x.db, me)) }
+        if what == "sessions" { return http.json(try signed_in(x, r, me)) }
+    }
+    if parts.len == 3 and r.method == "POST" and what == "accounts" {
+        let j = json.parse(r.body) catch _ { return say("not_json", 400) }
+        return match try accounts.add(x.db, me, j) { Account(a) => http.json(a).with_status(201), Wrong(field) => say(field, 422) }
+    }
+    if parts.len == 4 and r.method == "DELETE" {
+        if what == "accounts" {
+            let id = parts[3].parse_int() catch _ { return say("not_there", 404) }
+            return if try accounts.remove(x.db, me, id) { done() } else { say("not_there", 404) }
+        }
+        if what == "sessions" { return if try x.s.end_one("{me.id}", parts[3]) { done() } else { say("not_there", 404) } }
+    }
+    return say("not_there", 404)
+}
+fn signed_in(x: Parts, r: http.Request, me: people.Person) -> json.Json! uses clock {
+    let here = match try x.s.of(r) { Some(s) => s.id, None => "" }
+    var out: List[json.Json] = []
+    for s in try x.s.all("{me.id}") { out.push(json.Json.Object([json.field("id", json.Json.Text(s.id)), json.field("here", json.Json.Bool(s.id == here)), json.field("since", json.Json.Text(s.since.text())), json.field("seen", json.Json.Text(s.seen.text()))])) }
+    return json.Json.List(out)
+}
+
+fn serve(s: settings.Settings) -> ! uses io, net, clock, random, fs.read {
+    let main_key = try s.main_key()
+    let home = try s.home()
+    var how = http.on(try s.number("port", 8080))
+    how.place.address = (try s.maybe("address")).otherwise("127.0.0.1")
+    // The program in front takes care of the encryption. Only that program may reach this one.
+    how.place.plain = try s.yes("behind_proxy")
+    how.place.at_once = 200
+    how.names = [home.slice(8, home.len)]
+    // Identity ends a sign-in at once. These two are for the case that its message does not come.
+    var rules = sessions.rules()
+    rules.idle = 12 * time.HOUR
+    rules.most = 24 * time.HOUR
+    try postgres.open(try s.database("database"), fn(db) -> ! {
+        try tables.check(db)
+        let kept = try sessions.with(rules, people.store(db))
+        try openid.open(try s.identity(), fn(id) = net.listen(how.place, fn(l) -> ! {
+            print("ready on port {l.port}")
+            try http.serve_at(l, how, answer(Parts { db: db, main: main_key, id: id, s: kept, home: home }), fn(why) { print("trouble: {why}") })
+        }))
+    })
+}
+fn keys(folder: Text) -> ! uses io, random, fs.read, fs.write, secrets {
+    let new = try files.make_folder(folder)
+    for name in ["main.key", "identity.key"] { if try files.exists("{folder}/{name}") { fail "`{folder}/{name}` is there already; whoever replaces it loses everything that was locked with it" } }
+    let key = try signatures.new_key(signatures.Kind.Es256)
+    try files.replace(folder + "/main.key", expose(sealing.new_key().text()) + "\n")
+    try files.replace(folder + "/identity.key", expose(key.pem()))
+    print(try openid.public_keys(key))
+}
+
+fn main() -> ! uses io, net, clock, random, env, fs.read, fs.write, secrets {
+    let a = args()
+    let what = a.first().otherwise("")
+    if a.len == 2 and what == "keys" { return keys(a[1]) }
+    if a.len == 2 and what == "serve" { return serve(try settings.read(a[1])) }
+    if a.len == 2 and what == "upgrade" { return postgres.open(try (try settings.read(a[1])).database("owner"), fn(db) -> ! { print("{try tables.upgrade(db)} steps done") }) }
+    if a.len == 2 and what == "people" {
+        return postgres.open(try (try settings.read(a[1])).database("owner"), fn(db) -> ! {
+            for p in try people.list(db) { print("{try p.int("id")}  {try p.text("name")}  {(try p.maybe_text("email")).otherwise("-")}  accounts: {try p.int("accounts")}  last here: {try p.text("seen")}" + if try p.bool("blocked") { "  BLOCKED" } else { "" }) }
+        })
+    }
+    if a.len == 3 and (what == "block" or what == "allow") {
+        let id = try a[2].parse_int()
+        return postgres.open(try (try settings.read(a[1])).database("owner"), fn(db) -> ! {
+            if not try people.block(db, id, what == "block") { fail "there is no person {id}" }
+            print("done")
+        })
+    }
+    fail "use: mail-service keys FOLDER, or upgrade, people or serve SETTINGS, or block or allow SETTINGS ID"
+}
