@@ -1,6 +1,6 @@
 # Security and privacy
 
-> Planned. Nothing here is implemented or tested yet.
+> Mostly planned. Rules 4 and 5 are in the [service](docs/SERVICE.md) and tested, and so are the limits for [reading a message](docs/READER.md).
 
 **Main threats:** hostile messages, stolen provider tokens, one person reaching another's mail, phishing codes, and a stolen device.
 
@@ -60,6 +60,6 @@ Use [private vulnerability reporting](https://github.com/GoreeCloud/mail/securit
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T02:06:09+00:00 |
+| Last edited | 2026-12-26T09:52:15+00:00 |

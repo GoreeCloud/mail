@@ -1,0 +1,30 @@
+// The tables, and the second look at who may see what. SPDX-License-Identifier: Apache-2.0
+//
+// The program asks only for what belongs to the person who is signed in. The database checks that again: before each piece of
+// work, the program says for whom it is, and rows of anybody else are not there. So a question that forgets to ask for the
+// person finds nothing, instead of everything. This does not stop somebody who controls the whole program.
+use std.postgres
+use std.sql
+
+// Each step is done once. New ones go at the end, and old ones are never changed.
+const FIRST = embed("tables-1.sql")
+fn steps() -> List[sql.Query] = [sql.raw(FIRST)]
+pub fn upgrade(db: postgres.Database) -> Int! = db.upgrade(steps())
+
+// The service must not be able to look past the rules above, whatever user it was given.
+pub fn check(db: postgres.Database) -> ! {
+    let me = try (try db.first("select current_user::text as name, rolsuper or rolbypassrls or rolcreaterole as above from pg_roles where rolname = current_user")).or_fail("the database does not say who this is")
+    let owned = try (try db.first("select count(*) as n from pg_class c where c.relnamespace = to_regnamespace({"public"}) and pg_has_role(c.relowner, {"member"})")).or_fail("no count")
+    if try me.bool("above") or try owned.int("n") > 0 { fail "`{try me.text("name")}` could look past the rules of the database; the service needs the user `mail_app`, who owns nothing" }
+    let guarded = try (try db.first("select count(*) as n from pg_class c where c.relnamespace = to_regnamespace({"public"}) and c.relname in ({"people"}, {"sessions"}, {"accounts"}) and c.relrowsecurity")).or_fail("no count")
+    if try guarded.int("n") != 3 { fail "the tables are missing or not guarded; run `mail-service upgrade` first" }
+}
+
+pub fn for_person[T](db: postgres.Database, id: Int, work: fn(postgres.Database) -> T!) -> T! = as_who(db, "mail.person", "{id}", work)
+pub fn for_identity[T](db: postgres.Database, identity: Text, work: fn(postgres.Database) -> T!) -> T! = as_who(db, "mail.identity", identity, work)
+pub fn for_session[T](db: postgres.Database, id: Text, work: fn(postgres.Database) -> T!) -> T! = as_who(db, "mail.session", id, work)
+// What it says holds until the end of this one change, so the next user of the connection starts as nobody.
+fn as_who[T](db: postgres.Database, name: Text, value: Text, work: fn(postgres.Database) -> T!) -> T! = db.change(fn(t) -> T! {
+    let said = try t.first("select set_config({name}, {value}, true) as said")
+    return work(t)
+})
