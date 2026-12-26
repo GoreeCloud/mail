@@ -1,6 +1,6 @@
 # Security and privacy
 
-> Mostly planned. Rules 4 and 5 are in the [service](docs/SERVICE.md) and tested, and so are the limits for [reading a message](docs/READER.md).
+> Mostly planned. Rules 4 and 5 are in the [service](docs/SERVICE.md) and tested, also for fetched mail, and so are the limits for [reading a message](docs/READER.md).
 
 **Main threats:** hostile messages, stolen provider tokens, one person reaching another's mail, phishing codes, and a stolen device.
 
@@ -16,7 +16,7 @@ Written December 25, 2026, before the service is built. It is checked again at t
 | A forged sender | Only the result of my own provider counts. Codes and logos are held back for senders that are not proven | 1, 2 |
 | One person reaching another's mail | Every request is checked for its person, and the database checks again | 2 |
 | Stolen provider tokens | A separate key for each person, tokens never sent to an app, removal at once | 2 |
-| The server used to reach a private network | One place fetches everything from outside. It refuses private addresses, also after a redirect | 2 |
+| The server used to reach a private network | One place fetches everything from outside. It refuses private addresses, also after a redirect. Done for fetching mail | 2 |
 | Sending twice or to the wrong person | A key for each message that prevents double sending, a pause for undo, and a check before sending | 3 |
 | Text in a message that gives orders to AI or an add-on | None can send, forward or delete without a separate permission | 3 |
 | A stolen or lent device | App lock, remote sign-out, hidden previews | 4 |
@@ -60,6 +60,6 @@ Use [private vulnerability reporting](https://github.com/GoreeCloud/mail/securit
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T09:52:15+00:00 |
+| Last edited | 2026-12-26T11:48:42+00:00 |

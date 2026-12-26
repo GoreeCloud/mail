@@ -2,7 +2,7 @@
 
 Every message is hostile until proven otherwise. So the Mail service does not read messages itself. It hands each one to `mail-reader`, a small program beside it, and gets the answer as JSON.
 
-> **Development.** It works and is tested. No service uses it yet.
+> **Development.** It works and is tested. The [service](SERVICE.md#fetching-mail) uses it for every message that it fetches.
 
 ## How it is locked in
 
@@ -58,6 +58,6 @@ It runs on Linux only. GitHub runs the same tests at every change, on x86-64 and
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T23:10:42+00:00 |
+| Last edited | 2026-12-26T11:48:42+00:00 |

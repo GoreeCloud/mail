@@ -4,7 +4,8 @@
 
 **2026-12-26**
 
-- [The service](SERVICE.md), first part: people sign in with GoreeCloud Identity if they have the role for Mail, and keep their mail accounts. The program and the database both check that nobody sees anything of somebody else. It does not fetch mail yet.
+- [Fetching mail](SERVICE.md#fetching-mail): every message arrives once, also after a broken line, a moved folder or a changed password. Messages are locked with the key of their person. Tested with a real mail server and made-up mail, not yet with a provider.
+- [The service](SERVICE.md), first part: people sign in with GoreeCloud Identity if they have the role for Mail, and keep their mail accounts. The program and the database both check that nobody sees anything of somebody else.
 
 **2026-12-25**
 
@@ -32,6 +33,6 @@
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.10 |
+| Internal document revision | rev.11 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T09:52:15+00:00 |
+| Last edited | 2026-12-26T11:48:42+00:00 |

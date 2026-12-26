@@ -184,7 +184,7 @@ class MadeUp:
             elif word == 'EXAMINE':
                 name = re.match(r'EXAMINE "((?:[^"\\]|\\.)*)"', rest)[1].replace('\\"', '"').replace('\\\\', '\\'); box = next((x for n, x in self.folders.items() if wide(n) == name), None)
                 if not box: say(f'{tag} NO there is no such folder'); continue
-                say('* FLAGS (\\Seen)'); say(f'* {len(box["all"])} EXISTS'); say('* 0 RECENT'); say('* OK [PERMANENTFLAGS ()] none (at all'); say(f'* OK [UIDVALIDITY {box["validity"]}] ok'); say(f'* OK [UIDNEXT {box["next"]}] ok'); ok('[READ-ONLY] ')
+                say('* FLAGS (\\Seen)'); say(f'* {len(box["all"])} EXISTS'); say('* 0 RECENT'); say('* OK [PERMANENTFLAGS ()] none (at all'); say(f'* OK [UIDVALIDITY {box["validity"]}] ok'); say(f'* OK [UIDNEXT {box["next"]}] ok'); 'CONDSTORE' in self.can and say(f'* OK [HIGHESTMODSEQ {box["next"] + 100}] ok'); ok('[READ-ONLY] ')
             elif word == 'UID':
                 m = re.fullmatch(r'UID FETCH (\S+) \((.*)\)', rest)
                 with self.lock: all_of = dict(box['all'])
