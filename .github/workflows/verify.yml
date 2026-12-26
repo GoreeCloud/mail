@@ -39,3 +39,15 @@ jobs:
       - run: python3 tests/organize.py
         env:
           CODI: ${{ github.workspace }}/codi/target/release/codi
+  # The program that reads messages, on both kinds of processors that it runs on.
+  reader:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+      - run: python3 scripts/known_flaws.py reader/Cargo.lock
+      - run: python3 tests/reader.py 1000
