@@ -1,0 +1,492 @@
+// Looks into the mailbox of a mail server over IMAP (RFC 3501 and RFC 9051). SPDX-License-Identifier: Apache-2.0
+//
+// It only looks. Folders are opened with EXAMINE and messages are read with BODY.PEEK, so nothing changes at the server, not even
+// what counts as read. Whatever a server says is hostile until proven otherwise: everything has a limit in size and time, and no
+// name that it gives can turn into a command. Errors never repeat what a server said, because they end up in a log.
+use std.base64
+use std.net
+use std.tasks
+use std.time
+
+// A server that is silent for this long is gone. In thousandths of a second.
+const QUIET = 60000
+// One line without the data in it, and the largest message. What is larger is cut, and that is remembered.
+const LINE = 1000000
+pub const LARGEST = 50000000
+const CUT = 1000000
+const FOLDERS = 5000
+const MESSAGES = 1000000
+const PIECE = 262144
+// How long the answer to one question may take, in minutes, however busy the server seems.
+const PATIENCE = 20
+pub const REFUSED = "the mail server does not accept the password"
+const UNCLEAR = "the mail server answers in a way that is not IMAP"
+
+pub enum Item { Word(Text), Nothing, Group(List[Item]) }
+struct Answer { tag: Text, kind: Text, code: Text, items: List[Item] }
+
+pub struct Server { pub host: Text, pub port: Int, pub trust: Option[Text], pub inside: Bool }
+pub struct Session { c: net.Connection, can: List[Text], count: Int, until: Int }
+// `name` is how the server writes it, and `shown` how people read it.
+pub struct Folder { pub name: Text, pub shown: Text, pub role: Text }
+// `state` counts every change in the folder, or is 0 if the server can't do that.
+pub struct Box { pub validity: Int, pub count: Int, pub next: Int, pub state: Int }
+// `flags`: 1 read, 2 answered, 4 marked, 8 deleted, 16 a draft. `words` are the labels that a server keeps, one in each line.
+pub struct Mark { pub uid: Int, pub flags: Int, pub words: Text }
+pub struct Message { pub uid: Int, pub at: time.Time, pub size: Int, pub raw: Text }
+
+// Signs in, and hands the session to `work`.
+pub fn open[T](to: Server, login: Text, password: Secret[Text], work: fn(Session) -> T!) -> T! uses net.connect, clock, secrets {
+    var target = net.to(to.host, to.port)
+    target.limit = QUIET
+    match to.trust { Some(pem) => { target = target.trusting(pem) }, None => {} }
+    if not to.inside { target = target.outside_only() }
+    return net.connect(target, fn(c) -> T! {
+        var s = Session { c: c, can: [], count: 0, until: 0 }
+        let hello = try next(c, LINE)
+        if hello.tag != "*" or hello.kind != "OK" and hello.kind != "PREAUTH" { fail "the mail server does not let anybody in at the moment" }
+        try s.abilities()
+        if hello.kind == "OK" {
+            try s.sign_in(login, password)
+            try s.abilities()
+        }
+        return work(s)
+    })
+}
+// Leaves out some numbers, for when a copy of the session has asked something.
+pub fn Session.skip(var s: Session, count: Int) { s.count += count }
+pub fn Session.has(s: Session, what: Text) -> Bool = s.can.contains(what)
+fn Session.abilities(var s: Session) -> ! uses clock {
+    let tag = try s.ask("CAPABILITY")
+    var all: List[Text] = []
+    while true {
+        let a = try s.answer(tag, LINE)
+        if a.tag == tag { break }
+        if head(a, 0) == "CAPABILITY" { all = a.items.map(fn(i) = upper(word(i))) }
+    }
+    s.can = all
+}
+fn Session.sign_in(var s: Session, login: Text, password: Secret[Text]) -> ! uses clock, secrets {
+    s.count += 1
+    s.until = time.now().ns + PATIENCE * time.MINUTE
+    let tag = "m{s.count}"
+    if s.has("AUTH=PLAIN") {
+        try s.c.send(tag + " AUTHENTICATE PLAIN\r\n")
+        try go_on(s.c)
+        try s.c.send(base64.encode("\0" + login + "\0" + expose(password)) + "\r\n")
+    } else {
+        if s.has("LOGINDISABLED") { fail "the mail server has no way to sign in with a password" }
+        try s.c.send("{tag} LOGIN \{{login.len}\}\r\n")
+        try go_on(s.c)
+        try s.c.send("{login} \{{expose(password).len}\}\r\n")
+        try go_on(s.c)
+        try s.c.send(expose(password) + "\r\n")
+    }
+    let end = try s.end(tag)
+    if end.kind == "OK" { return }
+    // These say that the server has a problem, and not the password.
+    for c in ["UNAVAILABLE", "INUSE", "LIMIT", "SERVERBUG", "CONTACTADMIN"] { if end.code == c { fail "the mail server does not let anybody in at the moment" } }
+    fail REFUSED
+}
+fn go_on(c: net.Connection) -> ! uses clock {
+    let a = try next(c, LINE)
+    if a.tag == "+" { return }
+    if a.kind == "NO" or a.kind == "BAD" { fail REFUSED }
+    fail UNCLEAR
+}
+
+// All folders that can hold messages.
+pub fn Session.folders(var s: Session) -> List[Folder]! uses clock {
+    let tag = try s.ask("LIST \"\" \"*\"")
+    var all: List[Folder] = []
+    var names: Set[Text] = Set.new()
+    while true {
+        let a = try s.answer(tag, LINE)
+        if a.tag == tag {
+            if a.kind != "OK" { fail "the mail server does not list its folders" }
+            return all
+        }
+        if head(a, 0) != "LIST" or a.items.len < 4 { continue }
+        let marks = match a.items[1] { Group(l) => l.map(fn(i) = lower(word(i))), _ => { fail UNCLEAR } }
+        let name = word(a.items[3])
+        if marks.contains("\\noselect") or marks.contains("\\nonexistent") or not is_name(name) { continue }
+        if all.len >= FOLDERS { fail "the mail server has more than {FOLDERS} folders" }
+        if names.add(name) { all.push(Folder { name: name, shown: shown(name), role: role(name, marks) }) }
+    }
+}
+fn role(name: Text, marks: List[Text]) -> Text {
+    if upper(name) == "INBOX" { return "inbox" }
+    for r in ["sent", "drafts", "trash", "junk", "archive", "all", "flagged"] { if marks.contains("\\" + r) { return r } }
+    return ""
+}
+
+// Opens a folder for looking only. None if the server does not allow that, or the folder is gone.
+pub fn Session.examine(var s: Session, name: Text) -> Option[Box]! uses clock {
+    let tag = try s.ask("EXAMINE " + quoted(name) + if s.has("CONDSTORE") or s.has("QRESYNC") { " (CONDSTORE)" } else { "" })
+    var b = Box { validity: 0, count: 0, next: 0, state: 0 }
+    while true {
+        let a = try s.answer(tag, LINE)
+        if a.tag == tag {
+            if a.kind != "OK" { return Option.None }
+            if b.validity < 1 { fail "the mail server does not say how long its numbers are valid" }
+            return Option.Some(b)
+        }
+        if a.items.len == 2 and head(a, 1) == "EXISTS" { b.count = try number(word(a.items[0])) }
+        let parts = a.code.split(" ")
+        if a.kind == "OK" and parts.len == 2 {
+            if parts[0] == "UIDVALIDITY" { b.validity = try number(parts[1]) }
+            if parts[0] == "UIDNEXT" { b.next = try number(parts[1]) }
+            if parts[0] == "HIGHESTMODSEQ" { b.state = try number(parts[1]) }
+        }
+    }
+}
+
+// What is in the open folder, without the messages themselves.
+pub fn Session.marks(var s: Session) -> List[Mark]! uses clock {
+    let tag = try s.ask("UID FETCH 1:* (UID FLAGS)")
+    var all: List[Mark] = []
+    while true {
+        let a = try s.answer(tag, LINE)
+        if a.tag == tag {
+            if a.kind != "OK" { fail "the mail server does not say what is in a folder" }
+            return all
+        }
+        match try mark(a) { Some(m) => all.push(m), None => {} }
+        if all.len > MESSAGES { fail "a folder holds more than {MESSAGES} messages" }
+    }
+}
+fn mark(a: Answer) -> Option[Mark]! {
+    let l = try fetched(a)
+    match pair(l, "UID") {
+        Some(u) => {
+            var flags = 0
+            var words: List[Text] = []
+            match pair(l, "FLAGS") {
+                Some(f) => match f {
+                    Group(all) => for i in all {
+                        let w = word(i)
+                        let at = ["\\seen", "\\answered", "\\flagged", "\\deleted", "\\draft"].index_of(lower(w)).otherwise(-1)
+                        if at >= 0 { flags += [1, 2, 4, 8, 16][at] } else { if not w.starts_with("\\") and w != "" and is_name(w) and not words.contains(w) { words.push(w) } }
+                    }
+                    _ => fail UNCLEAR
+                }
+                None => return Option.None
+            }
+            if flags > 31 { fail UNCLEAR }
+            return Option.Some(Mark { uid: try number(word(u)), flags: flags, words: words.sorted().join("\n") })
+        }
+        None => return Option.None
+    }
+}
+
+// Gets some messages, and hands over one after another, so that never more than one is in memory. What is gone by now is left out.
+// Gives false if the server could not give one of them.
+pub fn Session.messages(var s: Session, uids: List[Int], each: fn(Message) -> !) -> Bool! uses clock {
+    // First the sizes, so that a message that is too large is never asked for as a whole.
+    let first = try s.ask("UID FETCH {uids.map(fn(u) = "{u}").join(",")} (UID INTERNALDATE RFC822.SIZE)")
+    var sizes: List[Message] = []
+    while true {
+        let a = try s.answer(first, LINE)
+        if a.tag == first { break }
+        let l = try fetched(a)
+        let uid = try number(pair(l, "UID").map(word).otherwise("0"))
+        let size = try number(pair(l, "RFC822.SIZE").map(word).otherwise("0"))
+        if uids.contains(uid) and not sizes.any(fn(m) = m.uid == uid) { sizes.push(Message { uid: uid, size: size, at: moment(pair(l, "INTERNALDATE").map(word).otherwise("")), raw: "" }) }
+    }
+    var all_there = true
+    for large in [false, true] {
+        let some = sizes.filter(fn(m) = (m.size > LARGEST) == large)
+        if some.len == 0 { continue }
+        let tag = try s.ask("UID FETCH {some.map(fn(m) = "{m.uid}").join(",")} (UID {if large { "BODY.PEEK[]<0.{CUT}>" } else { "BODY.PEEK[]" }})")
+        while true {
+            // A server may count wrong, so what it really sends has a limit of its own.
+            let a = try s.answer(tag, LARGEST + LINE)
+            if a.tag == tag {
+                if a.kind != "OK" { all_there = false }
+                break
+            }
+            let l = try fetched(a)
+            let uid = try number(pair(l, "UID").map(word).otherwise("0"))
+            match body(l) {
+                Some(raw) => match some.find(fn(m) = m.uid == uid) {
+                    Some(m) => try each(Message { uid: uid, at: m.at, size: if large { m.size } else { raw.len }, raw: raw })
+                    None => {}
+                }
+                None => {}
+            }
+        }
+    }
+    return all_there
+}
+
+// Waits until something changes in the open folder, at most this long. The server has to know IDLE (RFC 2177).
+pub fn Session.wait(var s: Session, ms: Int, still: fn() -> !) -> Bool! uses clock {
+    let end = time.now().ns + ms * 1000000
+    let tag = try s.ask("IDLE")
+    var news = false
+    var ready = false
+    var looked = time.now().ns
+    while not news and time.now().ns < end {
+        let left = (end - time.now().ns) / 1000000 + 1
+        if try rests(s.c, if left < 15000 { left } else { 15000 }) {
+            if not ready and time.now().ns - looked > QUIET * 1000000 { fail "the mail server is silent" }
+        } else {
+            let a = try next(s.c, LINE)
+            if a.tag == "+" { ready = true } else {
+                if a.tag == tag { return false }
+                if a.kind == "BYE" { fail "the mail server ended the connection" }
+                if a.items.len > 1 and ["EXISTS", "EXPUNGE", "FETCH"].contains(head(a, 1)) or head(a, 0) == "VANISHED" { news = true }
+            }
+        }
+        if time.now().ns - looked > 15000000000 {
+            looked = time.now().ns
+            try still()
+        }
+    }
+    try s.c.send("DONE\r\n")
+    let last = try s.end(tag)
+    return news
+}
+// True if nothing came in for this long.
+fn rests(c: net.Connection, ms: Int) -> Bool! uses clock {
+    let start = time.now().ns
+    let there = tasks.within(ms, fn() = c.next()) catch why { return true }
+    return time.now().ns - start >= ms * 1000000
+}
+
+// Asks one thing. Every question has a name of its own, and the server says that name when it is done with it.
+fn Session.ask(var s: Session, what: Text) -> Text! uses clock {
+    s.count += 1
+    s.until = time.now().ns + PATIENCE * time.MINUTE
+    try s.c.send("m{s.count} {what}\r\n")
+    return "m{s.count}"
+}
+fn Session.answer(s: Session, tag: Text, most: Int) -> Answer! uses clock {
+    if time.now().ns > s.until { fail "the mail server does not stop talking" }
+    let a = try next(s.c, most)
+    if a.tag == tag {
+        if a.kind == "BAD" { fail "the mail server does not understand a question" }
+        return a
+    }
+    if a.tag != "*" { fail UNCLEAR }
+    if a.kind == "BYE" { fail "the mail server ended the connection" }
+    return a
+}
+fn Session.end(s: Session, tag: Text) -> Answer! uses clock {
+    for i in 0..1000 {
+        let a = try s.answer(tag, LINE)
+        if a.tag == tag { return a }
+    }
+    fail "the mail server does not stop talking"
+}
+
+// One answer, with the data in it.
+fn next(c: net.Connection, most: Int) -> Answer! uses clock {
+    let first = try line(c)
+    if first == "+" or first.starts_with("+ ") { return Answer { tag: "+", kind: "", code: "", items: [] } }
+    let space = first.find(" ")
+    if space < 1 { fail UNCLEAR }
+    let tag = first.slice(0, space)
+    let rest = first.slice(space + 1, first.len)
+    let gap = rest.find(" ")
+    let kind = upper(if gap < 0 { rest } else { rest.slice(0, gap) })
+    if ["OK", "NO", "BAD", "BYE", "PREAUTH"].contains(kind) {
+        // The rest is for people, so it can hold anything. Only what stands in brackets counts.
+        let text = if gap < 0 { "" } else { rest.slice(gap + 1, rest.len) }
+        let close = text.find("]")
+        return Answer { tag: tag, kind: kind, code: if text.starts_with("[") and close > 0 { upper(text.slice(1, close)) } else { "" }, items: [] }
+    }
+    if tag != "*" { fail UNCLEAR }
+    return Answer { tag: tag, kind: "", code: "", items: try items(c, rest, most) }
+}
+fn line(c: net.Connection) -> Text! uses clock = (try tasks.within(QUIET, fn() = c.read_strict_line(LINE))).or_fail("the mail server ended the connection")
+
+fn items(c: net.Connection, first: Text, most: Int) -> List[Item]! uses clock {
+    var rest = first
+    // The lists that are still open. The last one is the innermost.
+    var open: List[List[Item]] = [[]]
+    var taken = first.len
+    while true {
+        var at = 0
+        var data = -1
+        while at < rest.len {
+            let b = rest.byte(at)
+            if b == 32 { at += 1; continue }
+            if b == 40 {
+                if open.len > 20 { fail UNCLEAR }
+                open.push([])
+                at += 1
+                continue
+            }
+            if b == 41 {
+                if open.len < 2 { fail UNCLEAR }
+                let inner = open.pop()
+                try put(var open, Item.Group(inner))
+                at += 1
+                continue
+            }
+            if b == 34 {
+                var text = ""
+                var from = at + 1
+                at += 1
+                while at < rest.len and rest.byte(at) != 34 {
+                    if rest.byte(at) == 92 { text += rest.slice(from, at); from = at + 1; at += 1 }
+                    at += 1
+                }
+                if at >= rest.len { fail UNCLEAR }
+                try put(var open, Item.Word(text + rest.slice(from, at)))
+                at += 1
+                continue
+            }
+            if (b == 123 or b == 126 and at + 1 < rest.len and rest.byte(at + 1) == 123) and rest.ends_with("}") {
+                data = try number(rest.slice(if b == 123 { at + 1 } else { at + 2 }, rest.len - 1))
+                break
+            }
+            let end = word_end(rest, at)
+            let w = rest.slice(at, end)
+            try put(var open, if upper(w) == "NIL" { Item.Nothing } else { Item.Word(w) })
+            at = end
+        }
+        if data < 0 { break }
+        taken += data
+        if taken > most { fail "the mail server sends more than was asked for" }
+        try put(var open, Item.Word(try bytes(c, data)))
+        rest = try line(c)
+        taken += rest.len + 10
+        if taken > most { fail "the mail server sends more than was asked for" }
+    }
+    if open.len != 1 { fail UNCLEAR }
+    return open[0]
+}
+fn put(var open: List[List[Item]], i: Item) -> ! {
+    var last = open.pop()
+    last.push(i)
+    open.push(last)
+}
+// A word ends at a space or a bracket. In `BODY[HEADER.FIELDS (DATE)]`, what stands in square brackets belongs to it.
+fn word_end(t: Text, from: Int) -> Int {
+    var at = from
+    while at < t.len {
+        let b = t.byte(at)
+        if b == 32 or b == 40 or b == 41 or b == 34 and at > from { return at }
+        if b == 91 {
+            let close = t.slice(at, t.len).find("]")
+            if close > 0 { at += close }
+        }
+        at += 1
+    }
+    return at
+}
+// In pieces, so that a slow line has time, and a silent one has not.
+fn bytes(c: net.Connection, count: Int) -> Text! uses clock {
+    var all = ""
+    while all.len < count {
+        let left = count - all.len
+        all += try tasks.within(QUIET, fn() = c.read_exactly(if left < PIECE { left } else { PIECE }))
+    }
+    return all
+}
+
+fn head(a: Answer, i: Int) -> Text = if i < a.items.len { upper(word(a.items[i])) } else { "" }
+fn word(i: Item) -> Text = match i { Word(t) => t, _ => "" }
+fn fetched(a: Answer) -> List[Item]! {
+    if a.items.len < 3 or head(a, 1) != "FETCH" { return [] }
+    return match a.items[2] { Group(l) => l, _ => { fail UNCLEAR } }
+}
+// The value that stands behind a name in such a list.
+fn pair(l: List[Item], name: Text) -> Option[Item] {
+    var i = 0
+    while i + 1 < l.len { if upper(word(l[i])) == name { return Option.Some(l[i + 1]) }; i += 2 }
+    return Option.None
+}
+fn body(l: List[Item]) -> Option[Text] {
+    var i = 0
+    while i + 1 < l.len {
+        if upper(word(l[i])).starts_with("BODY[]") { return match l[i + 1] { Word(t) => Option.Some(t), _ => Option.None } }
+        i += 2
+    }
+    return Option.None
+}
+fn number(t: Text) -> Int! {
+    if t.len < 1 or t.len > 18 { fail UNCLEAR }
+    var n = 0
+    for i in 0..t.len {
+        let b = t.byte(i)
+        if b < 48 or b > 57 { fail UNCLEAR }
+        n = n * 10 + b - 48
+    }
+    return n
+}
+fn lower(t: Text) -> Text = changed(t, 65, 90, 32)
+fn upper(t: Text) -> Text = changed(t, 97, 122, -32)
+fn changed(t: Text, from: Int, to: Int, by: Int) -> Text {
+    if t.len > 200 { return t }
+    var out: List[Int] = []
+    var any = false
+    for i in 0..t.len {
+        let b = t.byte(i)
+        if b >= from and b <= to { any = true; out.push(b + by) } else { out.push(b) }
+    }
+    return if any { Text.from_bytes(out) catch _ { t } } else { t }
+}
+// Without signs that could end a line and start a command.
+fn is_name(t: Text) -> Bool {
+    for i in 0..t.len { if t.byte(i) < 32 or t.byte(i) == 127 { return false } }
+    return t.len > 0 and t.len <= 1000
+}
+fn quoted(t: Text) -> Text = "\"" + t.split("\\").join("\\\\").split("\"").join("\\\"") + "\""
+
+// When a server got a message, such as "17-Jul-1996 02:44:25 -0700". A day before the tenth can start with a space. What is no time
+// counts as now.
+fn moment(t: Text) -> time.Time uses clock {
+    if t.len != 26 { return time.now() }
+    let month = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].index_of(lower(t.slice(3, 6))).otherwise(-1) + 1
+    let day = if t.starts_with(" ") { "0" + t.slice(1, 2) } else { t.slice(0, 2) }
+    return time.parse("{t.slice(7, 11)}-{if month < 10 { "0" } else { "" }}{month}-{day}T{t.slice(12, 20)}{t.slice(21, 24)}:{t.slice(24, 26)}") catch _ { time.now() }
+}
+
+// Servers write letters outside of English in a form of their own (RFC 3501, 5.1.3): "Entw&APw-rfe" is "Entwürfe". What does not
+// follow that form stays as it is.
+pub fn shown(name: Text) -> Text {
+    if not name.contains("&") { return name }
+    var out = ""
+    let parts = name.split("&")
+    for i in 0..parts.len {
+        if i == 0 { out += parts[0]; continue }
+        let end = parts[i].find("-")
+        if end < 0 { return name }
+        if end == 0 { out += "&" } else {
+            let coded = parts[i].slice(0, end).split(",").join("/")
+            let raw = base64.decode(coded + ["", "===", "==", "="][coded.len % 4]) catch _ { return name }
+            out += from_wide(raw) catch _ { return name }
+        }
+        out += parts[i].slice(end + 1, parts[i].len)
+    }
+    return if is_name(out) { out } else { name }
+}
+fn from_wide(raw: Text) -> Text! {
+    var out: List[Int] = []
+    var i = 0
+    if raw.len % 2 != 0 { fail UNCLEAR }
+    while i < raw.len {
+        var c = raw.byte(i) * 256 + raw.byte(i + 1)
+        i += 2
+        if c >= 55296 and c < 56320 {
+            if i >= raw.len { fail UNCLEAR }
+            let low = raw.byte(i) * 256 + raw.byte(i + 1)
+            i += 2
+            if low < 56320 or low > 57343 { fail UNCLEAR }
+            c = 65536 + (c - 55296) * 1024 + low - 56320
+        } else { if c >= 56320 and c <= 57343 { fail UNCLEAR } }
+        if c < 128 { out.push(c); continue }
+        if c < 2048 { out.push(192 + c / 64) } else {
+            if c < 65536 { out.push(224 + c / 4096) } else {
+                out.push(240 + c / 262144)
+                out.push(128 + c / 4096 % 64)
+            }
+            out.push(128 + c / 64 % 64)
+        }
+        out.push(128 + c % 64)
+    }
+    return Text.from_bytes(out)
+}

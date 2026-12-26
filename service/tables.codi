@@ -8,7 +8,8 @@ use std.sql
 
 // Each step is done once. New ones go at the end, and old ones are never changed.
 const FIRST = embed("tables-1.sql")
-fn steps() -> List[sql.Query] = [sql.raw(FIRST)]
+const SECOND = embed("tables-2.sql")
+fn steps() -> List[sql.Query] = [sql.raw(FIRST), sql.raw(SECOND)]
 pub fn upgrade(db: postgres.Database) -> Int! = db.upgrade(steps())
 
 // The service must not be able to look past the rules above, whatever user it was given.
@@ -16,8 +17,8 @@ pub fn check(db: postgres.Database) -> ! {
     let me = try (try db.first("select current_user::text as name, rolsuper or rolbypassrls or rolcreaterole as above from pg_roles where rolname = current_user")).or_fail("the database does not say who this is")
     let owned = try (try db.first("select count(*) as n from pg_class c where c.relnamespace = to_regnamespace({"public"}) and pg_has_role(c.relowner, {"member"})")).or_fail("no count")
     if try me.bool("above") or try owned.int("n") > 0 { fail "`{try me.text("name")}` could look past the rules of the database; the service needs the user `mail_app`, who owns nothing" }
-    let guarded = try (try db.first("select count(*) as n from pg_class c where c.relnamespace = to_regnamespace({"public"}) and c.relname in ({"people"}, {"sessions"}, {"accounts"}) and c.relrowsecurity")).or_fail("no count")
-    if try guarded.int("n") != 3 { fail "the tables are missing or not guarded; run `mail-service upgrade` first" }
+    let guarded = try (try db.first("select count(*) as n from pg_class c where c.relnamespace = to_regnamespace({"public"}) and c.relname in ({"people"}, {"sessions"}, {"accounts"}, {"folders"}, {"messages"}, {"places"}) and c.relrowsecurity")).or_fail("no count")
+    if try guarded.int("n") != 6 { fail "the tables are missing or not guarded; run `mail-service upgrade` first" }
 }
 
 pub fn for_person[T](db: postgres.Database, id: Int, work: fn(postgres.Database) -> T!) -> T! = as_who(db, "mail.person", "{id}", work)

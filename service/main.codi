@@ -5,6 +5,7 @@
 //     mail-service people SETTINGS       lists who uses Mail
 //     mail-service block SETTINGS ID     signs somebody out at once and keeps them out. `allow` takes that back
 //     mail-service serve SETTINGS        runs the service, with a user that owns nothing
+//     mail-service fetch SETTINGS        fetches mail for everybody, all the time. With `once` behind it, it looks once and ends
 use std.files
 use std.http
 use std.json
@@ -16,6 +17,8 @@ use std.sessions
 use std.signatures
 use std.time
 use accounts
+use fetch
+use mailbox
 use people
 use settings
 use tables
@@ -63,6 +66,23 @@ fn api(x: Parts, r: http.Request) -> http.Response! uses clock, random {
     if parts.len == 3 and r.method == "POST" and what == "accounts" {
         let j = json.parse(r.body) catch _ { return say("not_json", 400) }
         return match try accounts.add(x.db, me, j) { Account(a) => http.json(a).with_status(201), Wrong(field) => say(field, 422) }
+    }
+    if parts.len == 5 and what == "accounts" and parts[4] == "password" and r.method == "POST" {
+        let id = parts[3].parse_int() catch _ { return say("not_there", 404) }
+        let j = json.parse(r.body) catch _ { return say("not_json", 400) }
+        return match try accounts.change_password(x.db, me, id, j) { Done => done(), Missing => say("not_there", 404), Wrong(field) => say(field, 422) }
+    }
+    if parts.len == 5 and r.method == "GET" {
+        let id = parts[3].parse_int() catch _ { return say("not_there", 404) }
+        if what == "accounts" and parts[4] == "folders" { return http.json(try mailbox.folders(x.db, me, id)) }
+        if what == "folders" and parts[4] == "messages" {
+            let before = match r.param("before") { Some(b) => Option.Some(b.parse_int() catch _ { return say("not_there", 404) }), None => Option.None }
+            return http.json(try mailbox.messages(x.db, me, id, before))
+        }
+        // As a file, and never as something that a browser would show.
+        if what == "messages" and parts[4] == "original" {
+            return match try mailbox.original(x.db, me, id) { Some(raw) => http.reply(200, "application/octet-stream", raw).with_header("Content-Disposition", "attachment; filename=\"message.eml\""), None => say("not_there", 404) }
+        }
     }
     if parts.len == 4 and r.method == "DELETE" {
         if what == "accounts" {
@@ -116,6 +136,15 @@ fn main() -> ! uses io, net, clock, random, env, fs.read, fs.write, secrets {
     let what = a.first().otherwise("")
     if a.len == 2 and what == "keys" { return keys(a[1]) }
     if a.len == 2 and what == "serve" { return serve(try settings.read(a[1])) }
+    if what == "fetch" and (a.len == 2 or a.len == 3 and a[2] == "once") {
+        let s = try settings.read(a[1])
+        let how = try s.fetching(a.len == 3)
+        let main_key = try s.main_key()
+        return postgres.open(try s.database("database"), fn(db) -> ! {
+            try tables.check(db)
+            try fetch.run(db, main_key, how)
+        })
+    }
     if a.len == 2 and what == "upgrade" { return postgres.open(try (try settings.read(a[1])).database("owner"), fn(db) -> ! { print("{try tables.upgrade(db)} steps done") }) }
     if a.len == 2 and what == "people" {
         return postgres.open(try (try settings.read(a[1])).database("owner"), fn(db) -> ! {
@@ -129,5 +158,5 @@ fn main() -> ! uses io, net, clock, random, env, fs.read, fs.write, secrets {
             print("done")
         })
     }
-    fail "use: mail-service keys FOLDER, or upgrade, people or serve SETTINGS, or block or allow SETTINGS ID"
+    fail "use: mail-service keys FOLDER, or upgrade, people, serve or fetch SETTINGS, or block or allow SETTINGS ID"
 }

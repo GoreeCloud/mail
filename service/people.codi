@@ -62,6 +62,11 @@ pub fn of(db: postgres.Database, main: sealing.Key, s: sessions.Sessions, r: htt
         None => Option.None
     }
 }
+// For work that goes on while nobody is signed in, such as fetching mail.
+pub fn by_id(db: postgres.Database, main: sealing.Key, id: Int) -> Option[Person]! = match try tables.for_person(db, id, fn(t) = t.first("select identity, name, email, key from people where id = {id} and not blocked")) {
+    Some(p) => Option.Some(Person { id: id, name: try p.text("name"), email: try p.maybe_text("email"), key: try main.open_key(try p.bytes("key"), about(try p.text("identity"))) })
+    None => Option.None
+}
 // Identity says that somebody has signed out there, or was signed out.
 pub fn ended(db: postgres.Database, identity: Text) -> ! {
     let row = try tables.for_identity(db, identity, fn(t) = t.first("select id from people where identity = {identity}"))
