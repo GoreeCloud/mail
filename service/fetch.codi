@@ -1,0 +1,214 @@
+// Fetches mail for everybody, all the time. SPDX-License-Identifier: Apache-2.0
+//
+// Each worker takes one account at a time, looks into all its folders, and then waits for news in the inbox. Every message is kept by
+// itself, so whatever breaks in between, the next look goes on where this one ended. The log names accounts by number only.
+use std.net
+use std.postgres
+use std.random
+use std.base64
+use std.sealing
+use std.sql
+use std.tasks
+use std.time
+use accounts
+use imap
+use mailbox
+use people
+use tables
+
+// `every` is how many seconds may pass between two looks into all folders. `inside` allows mail servers in the own network.
+pub struct How { pub every: Int, pub at_once: Int, pub inside: Bool, pub trust: Option[Text], pub reader_host: Text, pub reader_port: Int, pub providers: Map[Text, Text], pub once: Bool }
+struct Work { db: postgres.Database, k: mailbox.Keeper, how: How, id: Int, who: Text }
+
+const LEASE = 600
+// A session ends after this long, so that a changed password or a new rule counts for everybody. In seconds.
+const SESSION = 1200
+const GROUP = 20
+const GONE = "somebody else took over this account, or it was removed"
+
+pub fn run(db: postgres.Database, main: sealing.Key, how: How) -> ! uses io, net.connect, clock, random, secrets {
+    let free = try db.first("select free_accounts()")
+    // The first one only forgets codes.
+    var workers = [-1]
+    for i in 0..how.at_once { workers.push(i) }
+    print("fetching for {how.at_once} accounts at once")
+    // When the next question for work is due, so that a hundred idle workers ask as often as one.
+    try tasks.share(0, fn(turn) -> ! {
+        let done = try tasks.map_at_most(how.at_once + 1, workers, fn(w) -> Bool! {
+            if w < 0 { if not how.once { try forget(db) } } else { try work(db, main, how, turn) }
+            return true
+        })
+    })
+}
+// Codes don't stay longer than they work.
+fn forget(db: postgres.Database) -> ! uses clock {
+    while true {
+        let done = tasks.alone(fn() = db.first("select forget_codes()")) catch why { Option.None }
+        try tasks.sleep(60000)
+    }
+}
+fn work(db: postgres.Database, main: sealing.Key, how: How, turn: tasks.Shared[Int]) -> ! uses io, net.connect, clock, random, secrets {
+    let who = base64.url(try random.bytes(12))
+    while true {
+        let now = time.now().ns
+        let mine = tasks.share(false, fn(mine) -> Bool! {
+            let new = try turn.change(fn(at) -> Int! {
+                try mine.set(at <= now)
+                return if at <= now { now + time.SECOND } else { at }
+            })
+            return mine.get()
+        }) catch why { false }
+        if not mine and not how.once { try tasks.sleep(200); continue }
+        let next = db.first("select id, person from claim_account({who}, {LEASE})") catch why {
+            print("trouble: no answer from the database")
+            if how.once { fail why }
+            try tasks.sleep(5000)
+            continue
+        }
+        match next {
+            None => { if how.once { return } }
+            Some(r) => {
+                // There may be more to do, so the others need not wait.
+                try turn.set(0)
+                let id = try r.int("id")
+                let person = try r.int("person")
+                tasks.alone(fn() = account(db, main, how, who, id, person)) catch why { print("trouble: account {id}: {said(why)}") }
+            }
+        }
+    }
+}
+
+// Some messages of the system name the server, and a log should not. These words are also what the apps get.
+fn kind(why: Text) -> Text {
+    if why == imap.REFUSED { return "password" }
+    if why.contains("not on the internet") { return "inside" }
+    if why.starts_with("can't trust ") { return "certificate" }
+    if why.starts_with("can't reach ") or why.starts_with("no safe connection") or why.starts_with("the connection") or why.starts_with("the mail server") or why.starts_with("this took longer") or why.starts_with("the other side") or why.starts_with("the encryption") or why.starts_with("a folder holds") { return "server" }
+    return "mail"
+}
+fn said(why: Text) -> Text = if ["can't reach ", "can't trust ", "no safe connection"].any(fn(s) = why.starts_with(s)) { kind(why) } else { why }
+
+fn account(db: postgres.Database, main: sealing.Key, how: How, who: Text, id: Int, person: Int) -> ! uses io, net.connect, clock, random, secrets {
+    let me = try (try people.by_id(db, main, person)).or_fail(GONE)
+    let a = try (try accounts.open(db, me, id)).or_fail(GONE)
+    let provider = how.providers.get(a.host).otherwise(match a.host { "imap.gmail.com" => "mx.google.com", "imap.googlemail.com" => "mx.google.com", _ => "" })
+    let w = Work { db: db, k: mailbox.Keeper { db: db, me: me, account: id, reader: mailbox.Reader { host: how.reader_host, port: how.reader_port, provider: provider } }, how: how, id: id, who: who }
+    let start = time.now().ns
+    imap.open(imap.Server { host: a.host, port: a.port, trust: how.trust, inside: how.inside }, a.login, a.password, fn(first) -> ! {
+        var s = first
+        while true {
+            try look(w, var s)
+            try w.note("update accounts set trouble = null, tries = 0, fetched = now() where id = {id} and person = {person} and holder = {who}")
+            if how.once or not s.has("IDLE") or time.now().ns - start > SESSION * time.SECOND { return }
+            try wait(w, var s)
+        }
+    }) catch why {
+        if why == GONE { return }
+        print("trouble: account {id}: {said(why)}")
+        // A server locks people out who come with a wrong password again and again.
+        let first = if kind(why) == "password" { 3600 } else { 60 }
+        try w.note("update accounts set trouble = {kind(why)}, tries = least(tries + 1, 20), next_at = now() + least(make_interval(secs => {first} * power(2, least(tries, 10))), {if kind(why) == "password" { "1 day" } else { "1 hour" }}::interval), holder = null, held_until = null where id = {id} and person = {person} and holder = {who}")
+        return
+    }
+    let pause = if how.once { how.every } else { if time.now().ns - start > SESSION * time.SECOND { 0 } else { if how.every < 60 { how.every } else { 60 } } }
+    try w.note("update accounts set next_at = now() + make_interval(secs => {pause}), holder = null, held_until = null where id = {id} and person = {person} and holder = {who}")
+}
+fn Work.note(w: Work, q: sql.Query) -> ! {
+    let d = try tables.for_person(w.db, w.k.me.id, fn(t) = t.run(q))
+    if d.changed != 1 { fail GONE }
+}
+// Says that this account is still being looked at. Fails if that is no longer wanted.
+fn Work.still(w: Work) -> ! = w.note("update accounts set held_until = now() + make_interval(secs => {LEASE}) where id = {w.id} and person = {w.k.me.id} and holder = {w.who} and not exists (select from people p where p.id = {w.k.me.id} and p.blocked)")
+
+// One look into everything.
+fn look(w: Work, var s: imap.Session) -> ! uses net.connect, clock, random, secrets {
+    let there = try s.folders()
+    // Every mailbox has an inbox. Without this, a server with a bad day could make everything here go away.
+    if not there.any(fn(f) = f.role == "inbox") { fail "the mail server shows no inbox" }
+    let known = try w.k.folders()
+    let names = Set.of(there.map(fn(f) = f.name))
+    var lost = known.filter(fn(f) = not names.has(f.name))
+    for f in there.sorted_by(fn(a, b) = a.role == "inbox" and b.role != "inbox") {
+        let taken = try folder(w, var s, f, known.find(fn(k) = k.name == f.name), lost)
+        lost = lost.filter(fn(l) = l.id != taken)
+    }
+    for f in lost { try w.k.drop_folder(f.id) }
+    try w.k.tidy()
+    try w.k.read_again()
+}
+// Gives the number of the folder here, or 0 if there is none.
+fn folder(w: Work, var s: imap.Session, f: imap.Folder, had: Option[mailbox.Known], lost: List[mailbox.Known]) -> Int! uses net.connect, clock, random, secrets {
+    try w.still()
+    let box = match try s.examine(f.name) { Some(b) => b, None => { return match had { Some(h) => h.id, None => 0 } } }
+    let here = match had { Some(h) => h, None => match try moved(w, var s, f, box, lost) { Some(h) => h, None => try w.k.new_folder(f, box.validity) } }
+    if here.role != f.role { try w.k.rename(here.id, f) }
+    let fresh = here.validity != box.validity
+    if fresh { try w.k.renumber(here.id, box.validity) }
+    // A server that counts changes says so when there are none.
+    if not fresh and box.state > 0 and here.state == box.state and here.next == box.next and here.held == box.count { return here.id }
+
+    var marks: List[imap.Mark] = []
+    if box.count > 0 { marks = try s.marks() }
+    var old: Map[Int, mailbox.Place] = Map.new()
+    if not fresh { for p in try w.k.places(here.id) { old.set(p.uid, p) } }
+    var changed: List[imap.Mark] = []
+    var new: Map[Int, imap.Mark] = Map.new()
+    for m in marks {
+        match old.take(m.uid) {
+            Some(p) => { if p.flags != m.flags or p.words != m.words { changed.push(m) } }
+            None => new.set(m.uid, m)
+        }
+    }
+    try w.k.change(here.id, changed, old.keys())
+    // The newest first, because those are what somebody waits for.
+    let order = new.keys().sorted().reversed()
+    var well = true
+    var at = 0
+    while at < order.len {
+        try w.still()
+        var some: List[Int] = []
+        while at < order.len and some.len < GROUP { some.push(order[at]); at += 1 }
+        let keep = fn(m: imap.Message) -> ! = match new.get(m.uid) { Some(seen) => try w.k.keep(here.id, m, seen), None => {} }
+        if not try s.messages(some, keep) {
+            // One of them is broken at the server. It must not keep the others away.
+            well = false
+            let have = Set.of((try w.k.places(here.id)).map(fn(p) = p.uid))
+            for u in some { if not have.has(u) { let got = try s.messages([u], keep) } }
+        }
+    }
+    if well { try w.k.complete(here.id, box) }
+    return here.id
+}
+// A folder with a new name is an old one if the numbers go on and its last message is the same.
+fn moved(w: Work, var s: imap.Session, f: imap.Folder, box: imap.Box, lost: List[mailbox.Known]) -> Option[mailbox.Known]! uses clock, random, secrets {
+    for l in lost {
+        if l.validity != box.validity or box.count == 0 { continue }
+        let last = (try w.k.places(l.id)).fold(0, fn(top, p) = if p.uid > top { p.uid } else { top })
+        if last == 0 { continue }
+        let same = try tasks.share(false, fn(same) -> Bool! {
+            var t = s
+            let done = try t.messages([last], fn(m) = same.set(try w.k.is_same(l.id, m)))
+            return same.get()
+        })
+        // The questions above were asked with a copy, so this one goes on behind them.
+        s.skip(10)
+        if same {
+            try w.k.rename(l.id, f)
+            var now = l
+            now.name = f.name
+            now.role = f.role
+            return Option.Some(now)
+        }
+    }
+    return Option.None
+}
+// Waits for something new in the inbox, or until it is time to look into the other folders again.
+fn wait(w: Work, var s: imap.Session) -> ! uses clock {
+    let inbox = match (try w.k.folders()).find(fn(f) = f.role == "inbox") { Some(f) => f, None => { return } }
+    match try s.examine(inbox.name) {
+        // Something came between the look and now.
+        Some(b) => { if b.next != inbox.next or b.count != inbox.held or b.state != inbox.state { return } }
+        None => { return }
+    }
+    let news = try s.wait(w.how.every * 1000, fn() = w.still())
+}

@@ -1,6 +1,6 @@
 # Architecture
 
-> Planned. Nothing is implemented.
+> Mostly planned. The [service](SERVICE.md) and the [program that reads messages](READER.md) exist in their first parts.
 
 ## Two parts
 
@@ -28,7 +28,7 @@ The service exists in its first part, see [The service](SERVICE.md).
 | Web and PWA | React, TypeScript, GoreeCloud UI | Approved framework, and the one planned for Contacts |
 | Offline storage | SQLite on Android and Linux, IndexedDB on the web | Recent mail, drafts and the outbox |
 
-**The main risk:** Codi has no mail libraries. IMAP and SMTP are text protocols that I can write in Codi. MIME, the format of a message, is where hostile input arrives. If Codi blocks a phase, the gap goes into Codi's planned features, and another language covers it only until then.
+**The main risk:** Codi has no mail libraries. IMAP and SMTP are text protocols that I can write in Codi. IMAP is written. MIME, the format of a message, is where hostile input arrives. If Codi blocks a phase, the gap goes into Codi's planned features, and another language covers it only until then.
 
 ## Reading messages: the parser
 
@@ -91,6 +91,6 @@ The provider stays the authority for mail, and Mail's copy can be rebuilt. Setti
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T09:52:15+00:00 |
+| Last edited | 2026-12-26T11:48:42+00:00 |

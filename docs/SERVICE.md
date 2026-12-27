@@ -1,8 +1,8 @@
 # The service
 
-The apps talk to one service. It knows who is signed in, and keeps the mail accounts of each person. Written in [Codi](https://github.com/GoreeCloud/codi).
+The apps talk to one service. It knows who is signed in, keeps the mail accounts of each person, and fetches their mail. Written in [Codi](https://github.com/GoreeCloud/codi).
 
-> **Development.** Signing in and keeping accounts work. It does not fetch mail yet, has no web page, and is not installed anywhere.
+> **Development.** Signing in, keeping accounts and fetching mail work. There is no web page yet, and it is not installed anywhere.
 
 ## Who gets in
 
@@ -18,20 +18,40 @@ The apps talk to one service. It knows who is signed in, and keeps the mail acco
 | --- | --- |
 | The program | Asks only for what belongs to the person who is signed in |
 | The database | Checks that again. For each piece of work, the program says whom it is for, and rows of anybody else are not there (row-level security). The user of the service owns nothing, and the service refuses to start with one who could look past the rules |
-| The keys | Each person has a key of their own, locked with the main key. Passwords of mail accounts are locked with it, and tied to their account |
+| The keys | Each person has a key of their own, locked with the main key. Passwords, messages, folder names, labels and codes are locked with it, and tied to their place |
 
 A question that forgets the person finds nothing, instead of everything. **This does not stop somebody who controls the whole program or the server.**
+
+**What the database shows without a key:** how many messages and folders there are, their sizes and times, what each folder is for, and whether a message was read, answered or marked. The names and addresses of the people and of their mail accounts are not locked either. It does not show who wrote to them, or about what.
+
+## Fetching mail
+
+`mail-service fetch` is a program of its own beside `mail-service serve`. It takes one account after another, looks into every folder, and then waits for news in the inbox. Servers that know IDLE say at once when something comes. Others are asked every minute.
+
+- **It only looks.** Folders are opened for reading only, so nothing changes at the mail provider, not even what counts as read.
+- **Every message arrives once.** Each one is kept by itself, together with its place. When a line breaks, the next look goes on where the last one ended.
+- **A message is kept once,** however many folders it is in. That is also why a moved message, a folder with a new name, or new numbers from the server double nothing.
+- **What was removed at the provider** is out of sight at once, and kept for 30 more days in case of a mistake. A server that suddenly shows no inbox changes nothing here.
+- **A wrong password** is tried again after an hour, then more rarely, because providers lock people out otherwise. A new one in Mail counts at once.
+- **The newest messages come first.**
+- **Encrypted lines only.** The mail server has to prove who it is before the password is sent. Addresses in the network of your own server are refused, unless you allow them.
+- **Every answer of a mail server counts as hostile:** it has limits in size and time, and no name from it can become a command.
+- Each message is read by [the program that is locked in](READER.md). If that is away, the message is kept and read later.
+- A code of a proven sender is kept for as long as it works, or for an hour if the message doesn't say, and then removed.
+
+**Proof of a sender** needs the name that the mail provider signs its results with. For Gmail it is built in. For others, write it into `fetch.providers`. Without it, Mail says “not checked”.
 
 ## Setting it up
 
 This needs PostgreSQL 15 or newer, OpenSSL 3, and a program in front that takes care of the encryption.
 
 1. Build it: `codi build service/main.codi -o mail-service`
-2. Make the keys: `mail-service keys FOLDER`. It prints what to register at Identity. **Keep a copy of `main.key` apart from the database.** Without it, all stored passwords are lost.
+2. Make the keys: `mail-service keys FOLDER`. It prints what to register at Identity. **Keep a copy of `main.key` apart from the database.** Without it, all stored passwords and messages can't be read any more.
 3. Make two users and a database: `create role mail_owner login password '…'; create role mail_app login password '…'; create database mail owner mail_owner;`
 4. Write the settings, as below. Secrets are in files that only their owner can read.
 5. `mail-service upgrade SETTINGS`, and again after every update
 6. `mail-service serve SETTINGS`
+7. For fetching mail, [the program that reads messages](READER.md) and `mail-service fetch SETTINGS`. With `once` at the end, it looks once and ends
 
 ```json
 {
@@ -48,6 +68,10 @@ This needs PostgreSQL 15 or newer, OpenSSL 3, and a program in front that takes 
 | --- | --- |
 | `address`, `behind_proxy` | Listens on another address than `127.0.0.1`. `behind_proxy` says that a program in front does the encryption, and that only it can reach this one |
 | `database.port`, `database.plain`, `database.trust_file` | Another port, no encryption for a database on the same computer or a private network, or a certificate of your own |
+| `reader.host`, `reader.port` | Where the program that reads messages is. Without them, port 8081 on the same computer |
+| `fetch.every`, `fetch.at_once` | Seconds between two looks into all folders, 300 without it. How many accounts are looked at together, 50 without it |
+| `fetch.providers` | For each mail server, the name that it signs its results with, as in `{ "imap.example.com": "mx.example.com" }` |
+| `fetch.inside`, `fetch.trust_file` | Allows mail servers in your own network. A certificate of your own |
 | `identity.scopes`, `identity.trust_file` | Another sign-in service may need `openid profile email` to send a name. A certificate of your own |
 
 The running service does not need the owner's password. Leave that file out where it runs.
@@ -62,7 +86,9 @@ The running service does not need the owner's password. Leave that file out wher
 | --- | --- |
 | `GET /in?to=/page`, `POST /out` | Signs in and out |
 | `GET /api/me` | Name and email address |
-| `GET /api/accounts`, `POST /api/accounts`, `DELETE /api/accounts/ID` | The mail accounts. A password goes in and never comes out |
+| `GET /api/accounts`, `POST /api/accounts`, `DELETE /api/accounts/ID` | The mail accounts. A password goes in and never comes out. `trouble` says what is wrong: `password`, `server`, `certificate`, `inside` or `mail` |
+| `POST /api/accounts/ID/password` | A new password, after it was changed at the provider |
+| `GET /api/accounts/ID/folders`, `GET /api/folders/ID/messages?before=ID`, `GET /api/messages/ID/original` | Folders, 50 messages at a time with the newest first, and a message exactly as it came. JMAP replaces the first two |
 | `GET /api/sessions`, `DELETE /api/sessions/ID` | Where somebody is signed in |
 | `GET /health` | `ok` if the database answers |
 
@@ -74,18 +100,39 @@ Mail itself will be read over JMAP, see [Architecture](ARCHITECTURE.md).
 
 Eight faults were planted on purpose. Seven were noticed, one of them only after a test was added. **The eighth is the proof for the second look:** the program no longer asked whose accounts they were, and still nobody saw anything of somebody else, because the database stopped it. With both looks switched off, seven checks failed.
 
-`tests/service_identity.py` signs in with the real engine that Identity is built from. GitHub runs both tests at every change. The same assistant wrote the service and the tests, so this is not an independent check.
+`tests/service_identity.py` signs in with the real engine that Identity is built from. GitHub runs both tests at every change.
+
+`tests/fetch.py` fetches mail from **Dovecot, a real mail server,** and from made-up ones: 189 checks, none failed. All mail in it is made up.
+
+| Test | Result |
+| --- | --- |
+| Line that broke at a random place, again and again, during 60 messages | It broke 18 times. All 60 arrived once, byte for byte |
+| Moved and copied messages, a folder with a new name, one that was made again, new numbers for a whole folder | Nothing twice, nothing lost |
+| Changed password | The person hears about it. With the new one it goes on, and nothing is there twice |
+| News while it waits | There after 0.3 to 0.9 seconds |
+| A full mailbox with 3,006 messages, six of them with 20 MB | 59 seconds on a busy computer, and at most 287 MB of memory |
+| 16 servers that lie, such as a size beyond everything or endless answers | Each one is only trouble for its own account |
+| A folder name that carries a command | The folder is left out, and the command never sent |
+| What was asked | Only questions that change nothing |
+| Database and log | No name, sender, subject, text, code or password in either |
+
+Ten faults were planted on purpose, such as a folder that counts as done while a message is missing. All ten were noticed, one of them only after a test was added. The same assistant wrote the service and the tests, so this is not an independent check.
 
 ## Limits
 
 - Only tested on Linux with x86-64.
 - It answers 200 connections at a time.
 - Changing the main key has no command yet.
-- An address for incoming mail is checked for its form only. Before the service calls one, it will also check that it does not lead into a private network.
+- Fetching was tested with Dovecot 2.3 only, and never with a real provider. Gmail and Outlook.com need their own way to sign in, which comes later.
+- Gmail shows a message once for each label. It is kept once here, but fetched several times. Labels of Gmail are not understood yet.
+- Messages of more than 50 MB: only the first million bytes are kept, and the app has to say so.
+- If the server of the household has public IPv6 addresses, Mail can't tell that they belong to it. A firewall has to protect them.
+- A message that breaks the reading program stays unread, also after an update of that program.
+- For each message, the list shows what was read when it came.
 
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T09:52:15+00:00 |
+| Last edited | 2026-12-26T11:48:42+00:00 |

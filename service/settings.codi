@@ -5,6 +5,7 @@ use std.openid
 use std.postgres
 use std.sealing
 use std.signatures
+use fetch
 
 pub struct Settings { file: json.Json }
 
@@ -58,6 +59,18 @@ pub fn Settings.identity(s: Settings) -> openid.Website! uses fs.read {
     // GoreeCloud Identity sends the name with "openid" alone. Others may need "openid profile email".
     w.scopes = (try s.maybe("identity.scopes")).otherwise("openid").split(" ")
     return match try s.maybe("identity.trust_file") { Some(path) => w.trusting((try files.read_target(path, 100000)).data), None => w }
+}
+
+// How mail is fetched. `once` is for one look at everything, and then the end.
+pub fn Settings.fetching(s: Settings, once: Bool) -> fetch.How! uses fs.read {
+    let every = try s.number("fetch.every", 300)
+    let at_once = try s.number("fetch.at_once", 50)
+    if every < 1 or every > 1500 { fail "the setting `fetch.every` has to be 1 to 1500 seconds" }
+    if at_once < 1 or at_once > 200 { fail "the setting `fetch.at_once` has to be 1 to 200" }
+    var names: Map[Text, Text] = Map.new()
+    match s.at("fetch.providers") { Some(v) => match v { Object(l) => for f in l { names.set(f.name, match f.value { Text(t) => t, _ => { fail "the setting `fetch.providers` needs a text for each mail server" } }) }, _ => { fail "the setting `fetch.providers` has to be a list of names" } }, None => {} }
+    let trust = match try s.maybe("fetch.trust_file") { Some(path) => Option.Some((try files.read_target(path, 100000)).data), None => Option.None }
+    return fetch.How { every: every, at_once: if once { 1 } else { at_once }, inside: try s.yes("fetch.inside"), trust: trust, reader_host: (try s.maybe("reader.host")).otherwise("127.0.0.1"), reader_port: try s.number("reader.port", 8081), providers: names, once: once }
 }
 
 // `who` is "database" for the service, and "owner" for changes to the tables. The service itself never gets the owner's password.
