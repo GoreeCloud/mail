@@ -1,6 +1,6 @@
 # Security and privacy
 
-> Mostly planned. Rules 4 and 5 are in the [service](docs/SERVICE.md) and tested, also for fetched mail, and so are the limits for [reading a message](docs/READER.md).
+> Mostly planned. Rules 4 and 5 are in the [service](docs/SERVICE.md) and tested, also for fetched mail and for every question of [the apps](docs/JMAP.md), and so are the limits for [reading a message](docs/READER.md).
 
 **Main threats:** hostile messages, stolen provider tokens, one person reaching another's mail, phishing codes, and a stolen device.
 
@@ -66,6 +66,6 @@ Trouble with somebody else's own server goes to the person who runs it.
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-27T14:25:16+00:00 |
+| Last edited | 2026-12-27T22:44:19+00:00 |

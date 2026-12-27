@@ -15,21 +15,30 @@ use std.postgres
 use std.sealing
 use std.sessions
 use std.signatures
+use std.tasks
 use std.time
 use accounts
 use fetch
+use jmap
 use mailbox
 use people
 use settings
 use tables
 
-struct Parts { db: postgres.Database, main: sealing.Key, id: openid.Service, s: sessions.Sessions, home: Text }
+struct Parts { db: postgres.Database, main: sealing.Key, id: openid.Service, s: sessions.Sessions, home: Text, mail: jmap.Site, waiting: tasks.Shared[Map[Int, Int]] }
 
 fn say(what: Text, status: Int) -> http.Response = http.json(json.Json.Object([json.field("error", json.Json.Text(what))])).with_status(status)
 fn done() -> http.Response = http.json(json.Json.Object([json.field("ok", json.Json.Bool(true))]))
 // Everything here is private, so nobody on the way may keep it.
 fn private(r: http.Response) -> http.Response = r.with_header("Cache-Control", "no-store").with_header("X-Content-Type-Options", "nosniff").with_header("Referrer-Policy", "no-referrer").with_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 
+// Most requests get one answer. Only news for the apps go on for long.
+fn call(x: Parts) -> fn(http.Call) -> ! uses net.connect, clock, random, io = fn(c) -> ! {
+    if c.request.path == "/api/events" and c.request.method == "GET" { return events(x, c) }
+    var r = c.request
+    r.body = try c.body(jmap.BODY)
+    try c.answer(try answer(x)(r))
+}
 fn answer(x: Parts) -> fn(http.Request) -> http.Response! uses net.connect, clock, random, io = fn(r) -> http.Response! {
     if r.path == "/health" { let up = try x.db.first("select 1 as up"); return http.plain("ok\n") }
     if r.path == "/in" and r.method == "GET" { return x.id.start(r, r.param("to").otherwise("/")) }
@@ -38,6 +47,7 @@ fn answer(x: Parts) -> fn(http.Request) -> http.Response! uses net.connect, cloc
     }
     if r.path == "/out" and r.method == "POST" { return x.s.end(r, try x.id.leave(x.home + "/")) }
     if r.path == "/ended" { return x.id.ended(r, fn(who) = people.ended(x.db, who)) }
+    if r.path == "/.well-known/jmap" { return http.redirect("/api/jmap").with_header("Cache-Control", "no-store") }
     if r.path.starts_with("/api/") { return private(try api(x, r)) }
     return http.not_found()
 }
@@ -54,7 +64,7 @@ fn come_in(x: Parts, r: http.Request, p: openid.Person) -> http.Response! uses c
     return x.s.start(r, "{id}", http.redirect(p.to))
 }
 
-fn api(x: Parts, r: http.Request) -> http.Response! uses clock, random {
+fn api(x: Parts, r: http.Request) -> http.Response! uses net.connect, clock, random, io {
     let me = match try people.of(x.db, x.main, x.s, r) { Some(p) => p, None => { return say("signed_out", 401) } }
     let parts = r.path.split("/")
     let what = parts[2]
@@ -72,17 +82,10 @@ fn api(x: Parts, r: http.Request) -> http.Response! uses clock, random {
         let j = json.parse(r.body) catch _ { return say("not_json", 400) }
         return match try accounts.change_password(x.db, me, id, j) { Done => done(), Missing => say("not_there", 404), Wrong(field) => say(field, 422) }
     }
-    if parts.len == 5 and r.method == "GET" {
-        let id = parts[3].parse_int() catch _ { return say("not_there", 404) }
-        if what == "accounts" and parts[4] == "folders" { return http.json(try mailbox.folders(x.db, me, id)) }
-        if what == "folders" and parts[4] == "messages" {
-            let before = match r.param("before") { Some(b) => Option.Some(b.parse_int() catch _ { return say("not_there", 404) }), None => Option.None }
-            return http.json(try mailbox.messages(x.db, me, id, before))
-        }
+    if what == "jmap" and parts.len == 3 { return if r.method == "POST" { try jmap.answer(x.mail, me, r.body, fn(why) { print("trouble: {why}") }) } else { http.json(try jmap.session(x.mail, me)) } }
+    if what == "blob" and parts.len == 5 and r.method == "GET" {
         // As a file, and never as something that a browser would show.
-        if what == "messages" and parts[4] == "original" {
-            return match try mailbox.original(x.db, me, id) { Some(raw) => http.reply(200, "application/octet-stream", raw).with_header("Content-Disposition", "attachment; filename=\"message.eml\""), None => say("not_there", 404) }
-        }
+        return match try jmap.blob(x.mail, me, parts[3], parts[4]) { Some(raw) => http.reply(200, "application/octet-stream", raw).with_header("Content-Disposition", "attachment"), None => say("not_there", 404) }
     }
     if parts.len == 4 and r.method == "DELETE" {
         if what == "accounts" {
@@ -92,6 +95,46 @@ fn api(x: Parts, r: http.Request) -> http.Response! uses clock, random {
         if what == "sessions" { return if try x.s.end_one("{me.id}", parts[3]) { done() } else { say("not_there", 404) } }
     }
     return say("not_there", 404)
+}
+// Tells an app when something has changed, so that it does not have to ask (RFC 8620, 7.3). It only says how far each account is, and
+// nothing about any message. It ends when somebody signs out or is blocked.
+const TABS = 20
+fn events(x: Parts, c: http.Call) -> ! uses clock {
+    let r = c.request
+    let me = match try people.of(x.db, x.main, x.s, r) { Some(p) => p.id, None => { return c.answer(private(say("signed_out", 401))) } }
+    let pause = (r.param("ping").otherwise("30").parse_int() catch _ { 30 })
+    let ping = if pause < 5 or pause > 300 { 30 } else { pause }
+    let once = r.param("closeafter") == Option.Some("state")
+    let now = try x.waiting.change(fn(all) { var new = all; new.set(me, all.get(me).otherwise(0) + 1); return new })
+    news(x, c, me, ping, once, now.get(me).otherwise(0) > TABS) catch why {
+        let back = try x.waiting.change(fn(all) { var new = all; new.set(me, all.get(me).otherwise(1) - 1); return new })
+        fail why
+    }
+    let back = try x.waiting.change(fn(all) { var new = all; new.set(me, all.get(me).otherwise(1) - 1); return new })
+}
+fn news(x: Parts, c: http.Call, me: Int, ping: Int, once: Bool, too_many: Bool) -> ! uses clock {
+    if too_many { return c.answer(private(say("too_many", 429))) }
+    try c.stream(private(http.reply(200, "text/event-stream", "")), Option.None, fn(out) -> ! {
+        var last = json.Json.Null
+        var quiet = 0
+        var ticks = 0
+        var first = true
+        while not net.stopping() {
+            let now = json.Json.Object(try jmap.versions(x.db, me))
+            if now != last {
+                try out.send("event: state\ndata: " + json.write(json.Json.Object([json.field("@type", json.Json.Text("StateChange")), json.field("changed", now)]), 0) + "\n\n")
+                if once and not first { return }
+                last = now
+                quiet = 0
+            }
+            first = false
+            try tasks.sleep(1000)
+            quiet += 1
+            ticks += 1
+            if quiet % ping == 0 { try out.send("event: ping\ndata: \{\"interval\":{ping}\}\n\n") }
+            if ticks % 5 == 0 and not (try people.of(x.db, x.main, x.s, c.request)).is_some() { return }
+        }
+    })
 }
 fn signed_in(x: Parts, r: http.Request, me: people.Person) -> json.Json! uses clock {
     let here = match try x.s.of(r) { Some(s) => s.id, None => "" }
@@ -116,10 +159,12 @@ fn serve(s: settings.Settings) -> ! uses io, net, clock, random, fs.read {
     try postgres.open(try s.database("database"), fn(db) -> ! {
         try tables.check(db)
         let kept = try sessions.with(rules, people.store(db))
-        try openid.open(try s.identity(), fn(id) = net.listen(how.place, fn(l) -> ! {
+        let mail = jmap.Site { db: db, home: home, reader: try s.reader("") }
+        let none: Map[Int, Int] = Map.new()
+        try openid.open(try s.identity(), fn(id) = tasks.share(none, fn(waiting) = net.listen(how.place, fn(l) -> ! {
             print("ready on port {l.port}")
-            try http.serve_at(l, how, answer(Parts { db: db, main: main_key, id: id, s: kept, home: home }), fn(why) { print("trouble: {why}") })
-        }))
+            try http.serve_calls_at(l, how, call(Parts { db: db, main: main_key, id: id, s: kept, home: home, mail: mail, waiting: waiting }), fn(why) { print("trouble: {why}") })
+        })))
     })
 }
 fn keys(folder: Text) -> ! uses io, random, fs.read, fs.write, secrets {

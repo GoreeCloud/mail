@@ -1,8 +1,8 @@
 # The service
 
-The apps talk to one service. It knows who is signed in, keeps the mail accounts of each person, and fetches their mail. Written in [Codi](https://github.com/GoreeCloud/codi).
+The apps talk to one service. It knows who is signed in, keeps the mail accounts of each person, fetches their mail, and gives it to [the apps](JMAP.md). Written in [Codi](https://github.com/GoreeCloud/codi).
 
-> **Development.** Signing in, keeping accounts and fetching mail work. There is no web page yet, and it is not installed anywhere.
+> **Development.** Signing in, keeping accounts, fetching mail and reading it from an app work. There is no web page yet, and it is not installed anywhere.
 
 ## Who gets in
 
@@ -22,7 +22,7 @@ The apps talk to one service. It knows who is signed in, keeps the mail accounts
 
 A question that forgets the person finds nothing, instead of everything. **This does not stop somebody who controls the whole program or the server.**
 
-**What the database shows without a key:** how many messages and folders there are, their sizes and times, what each folder is for, and whether a message was read, answered or marked. The names and addresses of the people and of their mail accounts are not locked either. It does not show who wrote to them, or about what.
+**What the database shows without a key:** how many messages and folders there are, their sizes and times, what each folder is for, whether a message was read, answered or marked, and which messages belong to one conversation. The names and addresses of the people and of their mail accounts are not locked either. It does not show who wrote to them, or about what.
 
 ## Fetching mail
 
@@ -88,11 +88,10 @@ The running service does not need the owner's password. Leave that file out wher
 | `GET /api/me` | Name and email address |
 | `GET /api/accounts`, `POST /api/accounts`, `DELETE /api/accounts/ID` | The mail accounts. A password goes in and never comes out. `trouble` says what is wrong: `password`, `server`, `certificate`, `inside` or `mail` |
 | `POST /api/accounts/ID/password` | A new password, after it was changed at the provider |
-| `GET /api/accounts/ID/folders`, `GET /api/folders/ID/messages?before=ID`, `GET /api/messages/ID/original` | Folders, 50 messages at a time with the newest first, and a message exactly as it came. JMAP replaces the first two |
 | `GET /api/sessions`, `DELETE /api/sessions/ID` | Where somebody is signed in |
 | `GET /health` | `ok` if the database answers |
 
-Mail itself will be read over JMAP, see [Architecture](ARCHITECTURE.md).
+Mail itself, with lists, conversations, search, codes and news, comes over JMAP: see [What the apps get](JMAP.md).
 
 ## Results, December 26, 2026
 
@@ -100,7 +99,7 @@ Mail itself will be read over JMAP, see [Architecture](ARCHITECTURE.md).
 
 Eight faults were planted on purpose. Seven were noticed, one of them only after a test was added. **The eighth is the proof for the second look:** the program no longer asked whose accounts they were, and still nobody saw anything of somebody else, because the database stopped it. With both looks switched off, seven checks failed.
 
-`tests/service_identity.py` signs in with the real engine that Identity is built from. GitHub runs both tests at every change.
+`tests/service_identity.py` signs in with the real engine that Identity is built from. GitHub runs all tests at every change.
 
 `tests/fetch.py` fetches mail from **Dovecot, a real mail server,** and from made-up ones: 189 checks, none failed. All mail in it is made up.
 
@@ -133,6 +132,6 @@ Ten faults were planted on purpose, such as a folder that counts as done while a
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T11:48:42+00:00 |
+| Last edited | 2026-12-27T22:44:19+00:00 |

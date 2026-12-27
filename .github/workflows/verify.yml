@@ -26,7 +26,7 @@ jobs:
         with:
           persist-credentials: false
           repository: GoreeCloud/codi
-          ref: ce2b840174ebc20eaa4cd8cd98ccb48df573161b
+          ref: 60a2fcc214e34c1615fdcd6801d19f9525b05afb
           path: codi
       - run: sudo apt-get update && sudo apt-get install -y clang lld
       - run: cargo build --release --locked
@@ -63,7 +63,7 @@ jobs:
         with:
           persist-credentials: false
           repository: GoreeCloud/codi
-          ref: ce2b840174ebc20eaa4cd8cd98ccb48df573161b
+          ref: 60a2fcc214e34c1615fdcd6801d19f9525b05afb
           path: codi
       - run: sudo apt-get update && sudo apt-get install -y clang postgresql dovecot-imapd && sudo systemctl disable --now dovecot
       - run: cargo build --release --locked
@@ -73,6 +73,8 @@ jobs:
       # Fetching mail, from a real mail server and from made-up ones. The name leads to this computer only here.
       - run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1 && cargo build --release --locked --manifest-path reader/Cargo.toml
       - run: echo '127.0.0.1 imap.kiln.example' | sudo tee -a /etc/hosts && python3 tests/fetch.py codi reader/target/release/mail-reader
+      # What the apps get, next to a second version that is written in Python.
+      - run: python3 tests/jmap.py codi reader/target/release/mail-reader
       - run: docker pull --quiet "$IMAGE" && python3 tests/service_identity.py codi "$IMAGE"
         env:
           IMAGE: quay.io/keycloak/keycloak@sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17

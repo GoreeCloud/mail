@@ -22,6 +22,26 @@ class Mail:
         threading.Thread(target=lambda: self.said.extend(self.p.stdout), daemon=True).start()
     def end(self): self.p.terminate(); return self.p.wait(20)
 
+class Jmap:
+    """What an app asks for mail."""
+    USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail', 'urn:goreecloud:mail']
+    def __init__(self, browser): self.b = browser
+    def raw(self, calls, using=None): return self.b.go('/api/jmap', 'POST', {'using': self.USING if using is None else using, 'methodCalls': calls})
+    def many(self, *calls): r = self.raw([[n, a, str(i)] for i, (n, a) in enumerate(calls)]); assert r.status == 200, (r.status, r.text); return [(x[0], x[1]) for x in r.j['methodResponses']]
+    def ask(self, name, account='all', **args): n, a = self.many((name, {'accountId': account, **{k.replace('_', '#') if k.startswith('_') else k: v for k, v in args.items()}}))[0]; return a if n == name else {'error': a['type'], **a}
+    def boxes(self, account='all'): return self.ask('Mailbox/get', account, ids=None)['list']
+    def all_of(self, account='all', filter=None, size=200, **args):
+        out = []
+        while True:
+            r = self.ask('Email/query', account, filter=filter, limit=size, position=len(out), **{'sort': [{'property': 'receivedAt', 'isAscending': False}], **args}); assert 'ids' in r, r; out += r['ids']
+            if len(r['ids']) < size: return out
+    def get(self, ids, account='all', properties=None, **args):
+        out = []
+        for i in range(0, len(ids), 50): r = self.ask('Email/get', account, ids=ids[i:i + 50], **({'properties': properties} if properties else {}), **args); assert 'list' in r, r; out += r['list']
+        return out
+    def blob(self, blob, account='all'):
+        c = http.client.HTTPConnection('127.0.0.1', self.b.port, timeout=60); c.request('GET', f'/api/blob/{account}/{blob}?name=x&type=text/html', headers={'Host': 'mail.example', 'Cookie': '; '.join(f'{k}={v}' for k, v in self.b.jar.items())}); r = c.getresponse(); d = r.read(); c.close(); r.d = d; return r
+
 def build(home, to): r = run(home/'target/release/codi', 'build', ROOT/'service/main.codi', '-o', to); return ok(r.returncode == 0, 'builds', r.stderr.decode())
 def database(t, certs):
     """PostgreSQL, with one user who owns the tables and one who only uses them."""

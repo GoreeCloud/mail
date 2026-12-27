@@ -27,8 +27,8 @@ struct Answer { tag: Text, kind: Text, code: Text, items: List[Item] }
 
 pub struct Server { pub host: Text, pub port: Int, pub trust: Option[Text], pub inside: Bool }
 pub struct Session { c: net.Connection, can: List[Text], count: Int, until: Int }
-// `name` is how the server writes it, and `shown` how people read it.
-pub struct Folder { pub name: Text, pub shown: Text, pub role: Text }
+// `name` is how the server writes it, and `shown` how people read it. `delimiter` stands between a folder and one inside it.
+pub struct Folder { pub name: Text, pub shown: Text, pub role: Text, pub delimiter: Text }
 // `state` counts every change in the folder, or is 0 if the server can't do that.
 pub struct Box { pub validity: Int, pub count: Int, pub next: Int, pub state: Int }
 // `flags`: 1 read, 2 answered, 4 marked, 8 deleted, 16 a draft. `words` are the labels that a server keeps, one in each line.
@@ -111,7 +111,7 @@ pub fn Session.folders(var s: Session) -> List[Folder]! uses clock {
         let name = word(a.items[3])
         if marks.contains("\\noselect") or marks.contains("\\nonexistent") or not is_name(name) { continue }
         if all.len >= FOLDERS { fail "the mail server has more than {FOLDERS} folders" }
-        if names.add(name) { all.push(Folder { name: name, shown: shown(name), role: role(name, marks) }) }
+        if names.add(name) { all.push(Folder { name: name, shown: shown(name), role: role(name, marks), delimiter: word(a.items[2]) }) }
     }
 }
 fn role(name: Text, marks: List[Text]) -> Text {

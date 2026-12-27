@@ -4,6 +4,8 @@
 
 **2026-12-27**
 
+- [What the apps get](JMAP.md): lists, conversations, search, codes and news over JMAP, from one account or all together. Only for reading so far. Tested next to a second version in Python, not yet with an app.
+- Messages that are marked as deleted at the provider are out of sight, even if the provider has not cleared them away yet.
 - Security problems are reported to GoreeCloud Support, in private.
 
 **2026-12-26**

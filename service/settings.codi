@@ -6,6 +6,7 @@ use std.postgres
 use std.sealing
 use std.signatures
 use fetch
+use mailbox
 
 pub struct Settings { file: json.Json }
 
@@ -61,6 +62,8 @@ pub fn Settings.identity(s: Settings) -> openid.Website! uses fs.read {
     return match try s.maybe("identity.trust_file") { Some(path) => w.trusting((try files.read_target(path, 100000)).data), None => w }
 }
 
+// The program that reads messages. Only this computer or a private network may lie in between.
+pub fn Settings.reader(s: Settings, provider: Text) -> mailbox.Reader! = mailbox.Reader { host: (try s.maybe("reader.host")).otherwise("127.0.0.1"), port: try s.number("reader.port", 8081), provider: provider }
 // How mail is fetched. `once` is for one look at everything, and then the end.
 pub fn Settings.fetching(s: Settings, once: Bool) -> fetch.How! uses fs.read {
     let every = try s.number("fetch.every", 300)

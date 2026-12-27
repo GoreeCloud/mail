@@ -1,0 +1,362 @@
+// Which messages somebody is looking for (JMAP, RFC 8621, 4.4). SPDX-License-Identifier: Apache-2.0
+//
+// The database can answer what is not locked: folders, times, sizes and marks. Words, names and labels are locked, so for those this
+// program opens one message after another, the newest first, and stops as soon as it has enough. The database first leaves out what
+// can't fit anyway.
+use mail_engine.arrange
+use mail_engine.filters
+use std.base64
+use std.json
+use std.postgres
+use std.sql
+use std.time
+use mailbox
+use people
+
+// A question to the database has a number, under which its answer comes back for each message.
+enum Test { Known(Int, sql.Query), Look(Look), All(List[Test]), Any(List[Test]), Neither(List[Test]) }
+enum Look { Words(Text), From(Text), To(Text), Cc(Text), Bcc(Text), Subject(Text), Body(Text), Label(Text), Files(Bool), Sentence(filters.Filter) }
+
+pub struct Order { pub by: Text, pub up: Bool, pub keyword: Text }
+pub struct Search { root: Test, known: List[sql.Query], locked: Bool, need: Need, order: List[Order], pub threads: Bool, pub words: List[Text], shift: Int }
+pub struct Hit { pub id: Int, pub turn: Int, pub thread: Int }
+
+const DEEP = 8
+const MANY = 40
+const WRONG = "invalidArguments|"
+
+// `shift` is how many minutes the reader's clock is before UTC time, for words such as `newer_than:7d`.
+pub fn read(filter: Option[json.Json], order: List[Order], threads: Bool, shift: Int) -> Search! uses clock {
+    var known: List[sql.Query] = []
+    var words: List[Text] = []
+    let now = time.now().ns / time.MINUTE + shift
+    let root = match filter { Some(f) => if f == json.Json.Null { Test.All([]) } else { try node(f, 0, now, var known, var words) }, None => Test.All([]) }
+    for o in order { if not ["receivedAt", "size", "sentAt", "from", "to", "subject", "hasKeyword"].contains(o.by) { fail "unsupportedSort|{o.by}" } }
+    return Search { root: root, known: known, locked: looks(root), need: needs(root).with(order_needs(order)), order: order, threads: threads, words: words, shift: shift }
+}
+
+fn node(j: json.Json, deep: Int, now: Int, var known: List[sql.Query], var words: List[Text]) -> Test! {
+    if deep > DEEP { fail WRONG + "the filter is too deep" }
+    let fields = match j { Object(l) => l, _ => { fail WRONG + "a filter has to be an object" } }
+    match j.get("operator") {
+        Some(o) => {
+            let list = match j.get("conditions") { Some(c) => match c { List(l) => l, _ => { fail WRONG + "conditions has to be a list" } }, None => { fail WRONG + "conditions is missing" } }
+            if fields.len != 2 { fail WRONG + "an operator has conditions and nothing else" }
+            var tests: List[Test] = []
+            for c in list {
+                // What must not be there is no reason for finding something.
+                var own: List[Text] = []
+                tests.push(try node(c, deep + 1, now, var known, var own))
+                if o != json.Json.Text("NOT") { for w in own { add(var words, w) } }
+            }
+            if o == json.Json.Text("AND") { return Test.All(tests) }
+            if o == json.Json.Text("OR") { return if tests.len == 0 { Test.Neither([Test.All([])]) } else { Test.Any(tests) } }
+            if o == json.Json.Text("NOT") { return Test.Neither(tests) }
+            fail WRONG + "an operator is AND, OR or NOT"
+        }
+        None => {}
+    }
+    var tests: List[Test] = []
+    for f in fields {
+        if known.len > MANY or tests.len > MANY { fail WRONG + "the filter is too long" }
+        tests.push(try condition(f, now, var known, var words))
+    }
+    return Test.All(tests)
+}
+fn add(var words: List[Text], w: Text) { if w != "" and not words.contains(w) { words.push(w) } }
+
+fn condition(f: json.Field, now: Int, var known: List[sql.Query], var words: List[Text]) -> Test! {
+    let text = match f.value { Text(t) => t, _ => "" }
+    let number = match f.value { Number(n) => n, _ => -1 }
+    let is_text = match f.value { Text(t) => t.len <= 2000, _ => false }
+    let name = f.name
+    if ["text", "from", "to", "cc", "bcc", "subject", "body"].contains(name) {
+        if not is_text { fail WRONG + name }
+        let w = filters.plain(text.trim())
+        if name == "text" or name == "subject" or name == "body" or name == "from" { add(var words, w) }
+        return Test.Look(match name { "text" => Look.Words(w), "from" => Look.From(w), "to" => Look.To(w), "cc" => Look.Cc(w), "bcc" => Look.Bcc(w), "subject" => Look.Subject(w), _ => Look.Body(w) })
+    }
+    if name == "sentence" {
+        if not is_text { fail WRONG + name }
+        let s = filters.read(text, now) catch why { fail WRONG + "sentence: " + why }
+        for w in filters.words(s) { add(var words, w) }
+        return Test.Look(Look.Sentence(s))
+    }
+    if name == "hasAttachment" { return match f.value { Bool(b) => Test.Look(Look.Files(b)), _ => { fail WRONG + name } } }
+    if name == "hasKeyword" or name == "notKeyword" {
+        if not is_text or text == "" { fail WRONG + name }
+        let want = name == "hasKeyword"
+        let bit = flag(text)
+        if bit > 0 { return keep(var known, sql.query("(exists (select from places p where p.message = m.id and p.flags & {bit} <> 0) = {want})")) }
+        let l = Test.Look(Look.Label(text))
+        return if want { l } else { Test.Neither([l]) }
+    }
+    if name == "allInThreadHaveKeyword" or name == "someInThreadHaveKeyword" or name == "noneInThreadHaveKeyword" {
+        let bit = flag(text)
+        if bit == 0 { fail "unsupportedFilter|{name} works with $seen, $answered, $flagged and $draft" }
+        // Whether any other message of the conversation has the mark, or lacks it.
+        let want = name != "allInThreadHaveKeyword"
+        let q = sql.query("exists (select from messages o where o.account = m.account and o.gone is null and (o.thread = m.thread or o.id = m.id) and exists (select from places p where p.message = o.id and p.flags & {bit} <> 0) = {want})")
+        return keep(var known, if name == "someInThreadHaveKeyword" { q } else { sql.raw("not ").add(q) })
+    }
+    if name == "inMailbox" { let id = try number_of("f", text); return keep(var known, sql.query("exists (select from places p where p.message = m.id and p.folder = {id})")) }
+    if name == "inMailboxOtherThan" {
+        let l = match f.value { List(l) => l, _ => { fail WRONG + name } }
+        var ids: List[Text] = []
+        for i in l { ids.push("{try number_of("f", match i { Text(t) => t, _ => "" })}") }
+        let all = ids.join(",")
+        return keep(var known, sql.query("exists (select from places p where p.message = m.id and not p.folder = any (string_to_array({all}, {","})::bigint[]))"))
+    }
+    if name == "before" or name == "after" {
+        let at = time.parse(text) catch _ { fail WRONG + name }
+        let when = at.text()
+        return keep(var known, if name == "before" { sql.query("m.at < {when}::timestamptz") } else { sql.query("m.at >= {when}::timestamptz") })
+    }
+    if name == "minSize" or name == "maxSize" {
+        if number < 0 { fail WRONG + name }
+        return keep(var known, if name == "minSize" { sql.query("m.size >= {number}") } else { sql.query("m.size < {number}") })
+    }
+    if name == "hasCode" { return match f.value { Bool(b) => keep(var known, sql.query("(coalesce(m.code_until > now(), false) = {b})")), _ => { fail WRONG + name } } }
+    fail "unsupportedFilter|{if name.len < 40 { name } else { "this condition" }}"
+}
+fn keep(var known: List[sql.Query], q: sql.Query) -> Test {
+    known.push(q)
+    return Test.Known(known.len - 1, q)
+}
+// The marks that every mail server knows, as bits.
+pub fn flag(keyword: Text) -> Int = match keyword { "$seen" => 1, "$answered" => 2, "$flagged" => 4, "$draft" => 16, _ => 0 }
+// The number in an id such as "f12".
+pub fn number_of(letter: Text, id: Text) -> Int! {
+    if id.len < 2 or id.len > 18 or not id.starts_with(letter) { fail WRONG + "there is no such id" }
+    for i in 1..id.len { if id.byte(i) < 48 or id.byte(i) > 57 { fail WRONG + "there is no such id" } }
+    return id.slice(1, id.len).parse_int()
+}
+
+// What has to be opened of each message. Every part costs time, so only what counts is.
+struct Need { card: Bool, find: Bool, places: Bool }
+fn Need.with(a: Need, b: Need) -> Need = Need { card: a.card or b.card, find: a.find or b.find, places: a.places or b.places }
+fn needs(t: Test) -> Need = match t {
+    Known(n, q) => Need { card: false, find: false, places: false }
+    Look(l) => match l {
+        To(w) => Need { card: true, find: false, places: false }
+        Cc(w) => Need { card: true, find: false, places: false }
+        Bcc(w) => Need { card: true, find: false, places: false }
+        Files(w) => Need { card: true, find: false, places: false }
+        Label(w) => Need { card: false, find: false, places: true }
+        Sentence(s) => Need { card: filters.asks_facts(s), find: true, places: true }
+        _ => Need { card: false, find: true, places: false }
+    }
+    All(l) => l.fold(Need { card: false, find: false, places: false }, fn(a, x) = a.with(needs(x)))
+    Any(l) => l.fold(Need { card: false, find: false, places: false }, fn(a, x) = a.with(needs(x)))
+    Neither(l) => l.fold(Need { card: false, find: false, places: false }, fn(a, x) = a.with(needs(x)))
+}
+fn order_needs(l: List[Order]) -> Need = Need { card: l.any(fn(o) = o.by == "subject" or o.by == "sentAt"), find: l.any(fn(o) = o.by == "from" or o.by == "to"), places: l.any(fn(o) = o.by == "hasKeyword") }
+
+fn looks(t: Test) -> Bool = match t {
+    Known(n, q) => false
+    Look(l) => true
+    All(l) => l.any(looks)
+    Any(l) => l.any(looks)
+    Neither(l) => l.any(looks)
+}
+// What the database can ask to leave out what can't fit. Nothing if it can't tell.
+fn wide(t: Test) -> Option[sql.Query] = match t {
+    Known(n, q) => Option.Some(q)
+    Look(l) => Option.None
+    All(l) => if l.len == 0 { Option.Some(sql.raw("true")) } else { together(l.map(wide), " and ", true) }
+    Any(l) => if l.any(fn(x) = not wide(x).is_some()) { Option.None } else { together(l.map(wide), " or ", false) }
+    Neither(l) => match together(l.filter(fn(x) = not looks(x)).map(wide), " or ", false) { Some(q) => Option.Some(sql.raw("not (").add(q).add(sql.raw(")"))), None => Option.None }
+}
+// With `all`, a condition that the database can't tell is left out.
+fn together(l: List[Option[sql.Query]], word: Text, all: Bool) -> Option[sql.Query] {
+    var out: Option[sql.Query] = Option.None
+    for x in l {
+        match x {
+            Some(q) => { out = Option.Some(match out { Some(o) => o.add(sql.raw(word)).add(q), None => sql.raw("(").add(q) }) }
+            None => { if not all { return Option.None } }
+        }
+    }
+    return out.map(fn(o) = o.add(sql.raw(")")))
+}
+
+// What was opened of one message.
+struct Seen { known: List[Bool], card: json.Json, whole: Text, find: List[Text], labels: List[Text], flags: Int, folders: List[Text], account: Text, seconds: Int, at: Int, size: Int, code: Bool }
+fn fits(t: Test, s: Seen) -> Bool = match t {
+    Known(n, q) => s.known[n]
+    Look(l) => look(l, s)
+    All(l) => l.all(fn(x) = fits(x, s))
+    Any(l) => l.any(fn(x) = fits(x, s))
+    Neither(l) => not l.any(fn(x) = fits(x, s))
+}
+fn line(s: Seen, i: Int) -> Text = if i < s.find.len { s.find[i] } else { "" }
+fn receivers(s: Seen, name: Text) -> Text = match s.card.get(name) { Some(v) => match v { List(l) => filters.plain(l.map(fn(p) = mailbox.part(p, "name") + " " + mailbox.part(p, "address")).join("\n")), _ => "" }, None => "" }
+fn files(s: Seen) -> Bool = match s.card.get("files") { Some(v) => match v { Number(n) => n > 0, _ => false }, None => false }
+fn look(l: Look, s: Seen) -> Bool = match l {
+    Words(w) => s.whole.contains(w)
+    From(w) => line(s, 0).contains(w) or line(s, 1).contains(w)
+    To(w) => receivers(s, "to").contains(w)
+    Cc(w) => receivers(s, "cc").contains(w)
+    Bcc(w) => receivers(s, "bcc").contains(w)
+    Subject(w) => line(s, 3).contains(w)
+    Body(w) => line(s, 4).contains(w)
+    Label(w) => s.labels.contains(w)
+    Files(want) => files(s) == want
+    Sentence(f) => filters.fits(f, item(s))
+}
+// A message in the words of the shared engine, so that a search here finds what a filter in the app finds.
+fn item(s: Seen) -> filters.Item {
+    var all = s.folders.map(filters.plain)
+    for l in s.labels { all.push(filters.plain(l)) }
+    let news = match s.card.get("list_id") { Some(v) => match v { List(l) => l.len > 0, _ => false }, None => false }
+    var flags = 0
+    if s.flags & 1 == 0 { flags += 1 }
+    if s.flags & 4 != 0 { flags += 2 }
+    if files(s) { flags += 8 }
+    if s.code { flags += 16 }
+    if s.flags & 2 != 0 { flags += 32 }
+    if news { flags += 128 }
+    if s.card.get("code_held") == Option.Some(json.Json.Bool(true)) { flags += 2048 }
+    return filters.Item { name: line(s, 0), address: line(s, 1), to: line(s, 2), subject: line(s, 3), text: s.whole + "\n" + all.join("\n"), account: filters.plain(s.account), labels: all, at: s.at, size: s.size, flags: flags }
+}
+
+// The names of the folders and accounts of somebody, which are needed for words such as `in:work`.
+pub struct Names { pub folders: Map[Int, Text], pub accounts: Map[Int, Text] }
+// Which part of the list is wanted. `start` counts from the end if it is negative. With an anchor, it counts from there.
+pub struct Part { pub start: Int, pub anchor: Option[Hit], pub most: Int, pub total: Bool }
+pub struct Found { pub hits: List[Hit], pub start: Int, pub total: Option[Int] }
+struct Row { hit: Hit, n: Int, words: List[Text] }
+
+// Without an account, it looks through all of them.
+pub fn Search.run(s: Search, t: postgres.Database, me: people.Person, account: Option[Int], names: Names, part: Part) -> Found! {
+    var where = sql.query(" from messages m where m.person = {me.id} and m.gone is null")
+    match account { Some(a) => { where = where.add(sql.query(" and m.account = {a}")) }, None => {} }
+    match wide(s.root) { Some(q) => { where = where.add(sql.raw(" and ")).add(q) }, None => {} }
+    let quick = s.order.len == 0 or s.order.len == 1 and (s.order[0].by == "receivedAt" or s.order[0].by == "size")
+    var count: Option[Int] = Option.None
+    if part.total and not s.locked { count = Option.Some(try s.count(t, where)) }
+    let everything = not quick or part.total and s.locked or part.start < 0 and not part.anchor.is_some()
+    let column = if quick and s.order.len > 0 and s.order[0].by == "size" { "m.size" } else { "m.at" }
+    let up = s.order.len > 0 and quick and s.order[0].up
+    let look = s.locked or not quick
+    var threads: Set[Int] = Set.new()
+    var rows: List[Row] = []
+    var hits: List[Hit] = []
+    var last: Option[Last] = Option.None
+    while true {
+        // A page of a list is most often there with the first question. After that, it is worth to take more.
+        let page = if look or last.is_some() { 500 } else { if part.most < 40 { 80 } else { part.most * 2 } }
+        var q = columns(s, look).add(where)
+        match last { Some(l) => { q = q.add(sql.raw(" and ({column}, m.id) {if up { ">" } else { "<" }} (")).add(if column == "m.at" { sql.query("{l.at}::timestamptz, {l.id})") } else { sql.query("{l.size}::bigint, {l.id})") }) }, None => {} }
+        let way = if up { "asc" } else { "desc" }
+        let got = try t.rows(q.add(sql.raw(" order by {column} {way}, m.id {way} limit {page}")))
+        for r in got {
+            let hit = Hit { id: try r.int("id"), turn: try r.int("turn"), thread: try r.int("thread") }
+            last = Option.Some(Last { at: try r.text("at"), size: try r.int("size"), id: hit.id })
+            var words: List[Text] = []
+            var n = 0
+            if look {
+                let seen = try open(s, r, me, names)
+                if not fits(s.root, seen) { continue }
+                if not quick { words = s.order.map(fn(o) = key(o, seen)) }
+            }
+            if quick {
+                if not s.threads or threads.add(hit.thread) { hits.push(hit) }
+                if not everything and enough(hits, part) { return cut(hits, part, count) }
+            } else { rows.push(Row { hit: hit, n: rows.len, words: words }) }
+        }
+        if got.len < page { break }
+    }
+    if not quick {
+        for r in rows.sorted_by(fn(a, b) = before(s.order, a, b)) { if not s.threads or threads.add(r.hit.thread) { hits.push(r.hit) } }
+    }
+    return cut(hits, part, if part.total { match count { Some(c) => Option.Some(c), None => Option.Some(hits.len) } } else { Option.None })
+}
+struct Last { at: Text, size: Int, id: Int }
+fn enough(hits: List[Hit], p: Part) -> Bool = match p.anchor {
+    Some(a) => match place(hits, a) { Some(i) => hits.len >= i + p.start + p.most, None => false }
+    None => hits.len >= p.start + p.most
+}
+fn place(hits: List[Hit], a: Hit) -> Option[Int] {
+    // It is most often near the end, because the list grows from there.
+    var i = hits.len - 1
+    while i >= 0 { if hits[i].id == a.id and hits[i].turn == a.turn { return Option.Some(i) }; i -= 1 }
+    return Option.None
+}
+fn cut(hits: List[Hit], p: Part, total: Option[Int]) -> Found! {
+    let from = match p.anchor {
+        Some(a) => match place(hits, a) { Some(i) => i + p.start, None => { fail "anchorNotFound|" } }
+        None => if p.start < 0 { hits.len + p.start } else { p.start }
+    }
+    var out: List[Hit] = []
+    let start = if from < 0 { 0 } else { from }
+    for i in start..hits.len { if out.len < p.most { out.push(hits[i]) } }
+    return Found { hits: out, start: start, total: total }
+}
+fn Search.count(s: Search, t: postgres.Database, where: sql.Query) -> Int! = (try (try t.first((if s.threads { sql.raw("select count(distinct (m.account, coalesce(m.thread, -m.id))) as n") } else { sql.raw("select count(*) as n") }).add(where))).or_fail("no count")).int("n")
+
+// A message without a conversation stands for itself, with its own number below zero.
+fn columns(s: Search, look: Bool) -> sql.Query {
+    var q = sql.raw("select m.id, m.turn, coalesce(m.thread, -m.id) as thread, m.at::text as at, m.size")
+    if look {
+        q = q.add(sql.raw(", m.account, m.mark, {if s.need.card { "m.card" } else { "null::bytea" }} as card, {if s.need.find { "m.search" } else { "null::bytea" }} as search, coalesce(m.code_until > now(), false) as has_code, extract(epoch from m.at)::bigint as seconds, {if s.need.places { "(select json_agg(json_build_array(p.folder, p.uid, p.flags, translate(encode(p.words, 'base64'), E'\\n', ''))) from places p where p.message = m.id)::text" } else { "null::text" }} as places"))
+        for i in 0..s.known.len { q = q.add(sql.raw(", (")).add(s.known[i]).add(sql.raw(") as known_{i}")) }
+    }
+    return q
+}
+// Where a message is, with its marks and labels.
+pub struct Places { pub folders: List[Int], pub flags: Int, pub labels: List[Text] }
+pub fn places(me: people.Person, text: Option[Text]) -> Places! {
+    var out = Places { folders: [], flags: 0, labels: [] }
+    let list = match text { Some(t) => match try json.parse(t) { List(l) => l, _ => [] }, None => [] }
+    for p in list {
+        let x = match p { List(l) => l, _ => { fail "a place is not a list" } }
+        let folder = match x[0] { Number(n) => n, _ => 0 }
+        let uid = match x[1] { Number(n) => n, _ => 0 }
+        if not out.folders.contains(folder) { out.folders.push(folder) }
+        out.flags = out.flags | (match x[2] { Number(n) => n, _ => 0 })
+        match x[3] { Text(w) => { for l in (try me.key.open(try base64.decode(w), mailbox.about_words(folder, uid))).split("\n") { if not out.labels.contains(l) { out.labels.push(l) } } }, _ => {} }
+    }
+    return out
+}
+fn open(s: Search, r: sql.Row, me: people.Person, names: Names) -> Seen! {
+    let account = try r.int("account")
+    let mark = try r.text("mark")
+    let p = try places(me, try r.maybe_text("places"))
+    let card = match try r.maybe_bytes("card") { Some(c) => try json.parse(try me.key.open(c, mailbox.about(account, mark, "card"))), None => json.Json.Null }
+    let find = match try r.maybe_bytes("search") { Some(c) => try me.key.open(c, mailbox.about(account, mark, "search")), None => "" }
+    var known: List[Bool] = []
+    for i in 0..s.known.len { known.push(try r.bool("known_{i}")) }
+    return Seen { known: known, card: card, whole: find, find: parts(find), labels: p.labels, flags: p.flags, folders: p.folders.map(fn(f) = names.folders.get(f).otherwise("")), account: names.accounts.get(account).otherwise(""), seconds: try r.int("seconds"), at: (try r.int("seconds")) / 60 + s.shift, size: try r.int("size"), code: try r.bool("has_code") }
+}
+// Four lines, and then the text, which can have lines of its own.
+fn parts(t: Text) -> List[Text] {
+    var out: List[Text] = []
+    var from = 0
+    var i = 0
+    while i < t.len and out.len < 4 {
+        if t.byte(i) == 10 { out.push(t.slice(from, i)); from = i + 1 }
+        i += 1
+    }
+    out.push(t.slice(from, t.len))
+    return out
+}
+
+// What a message is sorted by, as text that can be compared.
+fn key(o: Order, s: Seen) -> Text = match o.by {
+    "receivedAt" => digits(s.seconds)
+    "size" => digits(s.size)
+    "sentAt" => digits(match s.card.get("time") { Some(v) => match v { Number(n) => n, _ => 0 }, None => 0 })
+    "from" => if line(s, 0) != "" { line(s, 0) } else { line(s, 1) }
+    "to" => line(s, 2)
+    "subject" => filters.plain(arrange.topic(mailbox.part(s.card, "subject")))
+    _ => if flag(o.keyword) > 0 { digits(if s.flags & flag(o.keyword) != 0 { 1 } else { 0 }) } else { digits(if s.labels.contains(o.keyword) { 1 } else { 0 }) }
+}
+fn digits(n: Int) -> Text {
+    let t = "{if n < 0 { 0 } else { n }}"
+    return "0000000000000000000".slice(t.len, 19) + t
+}
+// Equal ones stay in the order in which they came from the database, so the newest is first.
+fn before(order: List[Order], a: Row, b: Row) -> Bool {
+    for i in 0..order.len { if a.words[i] != b.words[i] { return (a.words[i] < b.words[i]) == order[i].up } }
+    return a.n < b.n
+}

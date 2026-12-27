@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
     S = settings()
 
     # It does not start when something is not safe.
-    r, said = does('serve', S); ok(r != 0 and 'mail-service upgrade' in said, 'not without its tables', said); ok(does('upgrade', S) == (0, '2 steps done\n') and does('upgrade', S) == (0, '0 steps done\n'), 'the tables are made once')
+    r, said = does('serve', S); ok(r != 0 and 'mail-service upgrade' in said, 'not without its tables', said); ok(does('upgrade', S) == (0, '3 steps done\n') and does('upgrade', S) == (0, '0 steps done\n'), 'the tables are made once')
     for what, says, change in (('as the owner of the tables', 'owns nothing', dict(database__user='mail_owner', database__password_file=str(t/'owner.word'))), ('as somebody who may do everything', 'owns nothing', dict(database__user='boss', database__password_file=str(t/'boss.word'))), ('without encryption for others', 'certificate', dict(address='0.0.0.0')), ('without an address', '`home`', dict(home='')), ('with an address that is not encrypted', '`home`', dict(home='http://mail.example')), ('without a name at Identity', 'identity.name', dict(identity__name=''))):
         r, said = does('serve', settings('bad', **change)); ok(r != 0 and says in said and 'word' not in said.replace('password', ''), f'it does not start {what}', said)
     os.chmod(t/'keys/main.key', 0o604); r, said = does('serve', S); ok(r != 0 and 'everybody on this computer can read' in said, 'nor with a key that everybody can read', said); os.chmod(t/'keys/main.key', 0o600)

@@ -141,7 +141,7 @@ fn folder(w: Work, var s: imap.Session, f: imap.Folder, had: Option[mailbox.Know
     try w.still()
     let box = match try s.examine(f.name) { Some(b) => b, None => { return match had { Some(h) => h.id, None => 0 } } }
     let here = match had { Some(h) => h, None => match try moved(w, var s, f, box, lost) { Some(h) => h, None => try w.k.new_folder(f, box.validity) } }
-    if here.role != f.role { try w.k.rename(here.id, f) }
+    if here.role != f.role or here.delimiter != f.delimiter { try w.k.rename(here.id, f) }
     let fresh = here.validity != box.validity
     if fresh { try w.k.renumber(here.id, box.validity) }
     // A server that counts changes says so when there are none.
@@ -154,6 +154,8 @@ fn folder(w: Work, var s: imap.Session, f: imap.Folder, had: Option[mailbox.Know
     var changed: List[imap.Mark] = []
     var new: Map[Int, imap.Mark] = Map.new()
     for m in marks {
+        // Marked as deleted there, and only not cleared away yet. Nobody wants to see that.
+        if m.flags & 8 != 0 { continue }
         match old.take(m.uid) {
             Some(p) => { if p.flags != m.flags or p.words != m.words { changed.push(m) } }
             None => new.set(m.uid, m)

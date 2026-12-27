@@ -14,7 +14,7 @@
 - `main` is protected. Every change needs a pull request with all required checks passing.
 - Update the affected files in `docs/` in the same pull request.
 
-Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/engine.py`. After a change to lists or snoozing, `tests/organize.py`. After a change to the reader, `tests/reader.py`. After a change to the service, `tests/service.py FOLDER-OF-CODI`. After a change to fetching, `tests/fetch.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to the engine, `codi lock` in `service/`. After any change to the engine, also `tests/engine.py --others FOLDER` and `tests/android.py`
+Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/engine.py`. After a change to lists or snoozing, `tests/organize.py`. After a change to the reader, `tests/reader.py`. After a change to the service, `tests/service.py FOLDER-OF-CODI`. After a change to fetching, `tests/fetch.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to what the apps get or to the tables, `tests/jmap.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to the engine, `codi lock` in `service/`. After any change to the engine, also `tests/engine.py --others FOLDER` and `tests/android.py`
 
 - Every new table of the service has a rule of the database for its person, a place in `tables.check`, and a test that somebody else finds nothing in it.
 - Fetching never changes anything at a mail provider, and nothing that a mail server says enters a log.
@@ -26,6 +26,6 @@ Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/en
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.8 |
+| Internal document revision | rev.9 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T11:48:42+00:00 |
+| Last edited | 2026-12-27T22:44:19+00:00 |
