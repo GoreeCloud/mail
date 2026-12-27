@@ -1,0 +1,657 @@
+// Mail for the apps, over JMAP (RFC 8620 and RFC 8621). SPDX-License-Identifier: Apache-2.0
+//
+// For now it only reads. Every mail account of a person is an account here, and `all` puts them together. Each question is answered
+// from one moment of the database. Nothing that somebody asks for is ever looked up without the person it belongs to.
+use mail_engine.filters
+use mail_engine.letters
+use std.http
+use std.json
+use std.net
+use std.postgres
+use std.sql
+use std.tasks
+use std.time
+use find
+use imap
+use mailbox
+use people
+use tables
+
+pub struct Site { pub db: postgres.Database, pub home: Text, pub reader: mailbox.Reader }
+
+const CORE = "urn:ietf:params:jmap:core"
+const MAIL = "urn:ietf:params:jmap:mail"
+// What this service adds: codes, proof of the sender, search sentences, and the account `all`.
+const MORE = "urn:goreecloud:mail"
+const CALLS = 32
+const OBJECTS = 500
+const OPENED = 50
+pub const BODY = 1000000
+const WRONG = "invalidArguments|"
+
+fn o(l: List[json.Field]) -> json.Json = json.Json.Object(l)
+fn t(name: Text, x: Text) -> json.Field = json.field(name, json.Json.Text(x))
+fn n(name: Text, x: Int) -> json.Field = json.field(name, json.Json.Number(x))
+fn b(name: Text, x: Bool) -> json.Field = json.field(name, json.Json.Bool(x))
+fn maybe(name: Text, x: Option[Text]) -> json.Field = json.field(name, match x { Some(v) => json.Json.Text(v), None => json.Json.Null })
+fn ids(name: Text, l: List[Text]) -> json.Field = json.field(name, json.texts(l))
+fn words(t: Text) -> List[Text] = t.split(" ")
+fn plus[T](a: List[T], b: List[T]) -> List[T] {
+    var out = a
+    for x in b { out.push(x) }
+    return out
+}
+// A set, in the way of JMAP.
+fn yes(name: Text, l: List[Text]) -> json.Field = json.field(name, o(l.map(fn(x) = b(x, true))))
+
+// The accounts of somebody, with how far each one has changed.
+struct Own { id: Int, name: Text, address: Text, version: Int, floor: Int }
+fn own(d: postgres.Database, me: people.Person) -> List[Own]! {
+    var out: List[Own] = []
+    for r in try d.rows("select id, name, address, version, floor from accounts where person = {me.id} order by id") { out.push(Own { id: try r.int("id"), name: try r.text("name"), address: try r.text("address"), version: try r.int("version"), floor: try r.int("floor") }) }
+    return out
+}
+
+// What an app asks first.
+pub fn session(x: Site, me: people.Person) -> json.Json! {
+    let list = try tables.for_person(x.db, me.id, fn(d) = own(d, me))
+    let can = fn(id: Text) -> json.Field = json.field(id, o([]))
+    let mail = o([json.field("maxMailboxesPerEmail", json.Json.Null), json.field("maxMailboxDepth", json.Json.Null), n("maxSizeMailboxName", 1000), n("maxSizeAttachmentsPerEmail", 0), ids("emailQuerySortOptions", ["receivedAt", "size", "sentAt", "from", "to", "subject", "hasKeyword"]), b("mayCreateTopLevelMailbox", false)])
+    let account = fn(id: Text, name: Text) -> json.Field = json.field(id, o([t("name", name), b("isPersonal", true), b("isReadOnly", true), json.field("accountCapabilities", o([can(CORE), json.field(MAIL, mail), can(MORE)]))]))
+    var all = list.map(fn(a) = account("a{a.id}", a.address))
+    all.push(account("all", "all"))
+    let first = "all"
+    let state = list.map(fn(a) = "{a.id}").join(".")
+    return o([
+        json.field("capabilities", o([json.field(CORE, o([n("maxSizeUpload", 0), n("maxConcurrentUpload", 0), n("maxSizeRequest", BODY), n("maxConcurrentRequests", 8), n("maxCallsInRequest", CALLS), n("maxObjectsInGet", OBJECTS), n("maxObjectsInSet", 0), json.field("collationAlgorithms", json.Json.List([]))])), can(MAIL), can(MORE)])),
+        json.field("accounts", o(all)),
+        json.field("primaryAccounts", o([t(CORE, first), t(MAIL, first), t(MORE, first)])),
+        t("username", me.email.otherwise(me.name)),
+        t("apiUrl", x.home + "/api/jmap"),
+        t("downloadUrl", x.home + "/api/blob/\{accountId\}/\{blobId\}?name=\{name\}&type=\{type\}"),
+        t("uploadUrl", x.home + "/api/upload/\{accountId\}"),
+        t("eventSourceUrl", x.home + "/api/events?types=\{types\}&closeafter=\{closeafter\}&ping=\{ping\}"),
+        t("state", if state == "" { "none" } else { state })])
+}
+
+// One request with several questions.
+struct Said { name: Text, args: json.Json, call: Text }
+fn sorry(kind: Text, detail: Text) -> http.Response = http.reply(400, "application/problem+json", json.write(o([t("type", "urn:ietf:params:jmap:error:" + kind), n("status", 400), t("detail", detail)]), 0))
+pub fn answer(x: Site, me: people.Person, body: Text, trouble: fn(Text)) -> http.Response! uses net.connect, clock {
+    let j = json.parse(body) catch _ { return sorry("notJSON", "This is not JSON.") }
+    let using = texts(j.get("using")) catch _ { return sorry("notRequest", "`using` is missing.") }
+    let calls = match j.get("methodCalls") { Some(v) => match v { List(l) => l, _ => { return sorry("notRequest", "`methodCalls` has to be a list.") } }, None => { return sorry("notRequest", "`methodCalls` is missing.") } }
+    for u in using { if not [CORE, MAIL, MORE].contains(u) { return sorry("unknownCapability", "This server does not know one of the capabilities.") } }
+    if calls.len > CALLS { return sorry("limit", "Too many questions in one request.") }
+    var said: List[Said] = []
+    for c in calls {
+        let parts = match c { List(l) => l, _ => { return sorry("notRequest", "A question has to be a list.") } }
+        if parts.len != 3 { return sorry("notRequest", "A question has a name, arguments and a number.") }
+        let name = match parts[0] { Text(v) => v, _ => { return sorry("notRequest", "The name of a question has to be a text.") } }
+        let call = match parts[2] { Text(v) => v, _ => { return sorry("notRequest", "The number of a question has to be a text.") } }
+        let good = tasks.alone(fn() -> json.Json! {
+            let args = try resolved(parts[1], said)
+            return one(x, me, name, args, using)
+        }) catch why {
+            if not tasks.wanted() { fail why }
+            let known = ["invalidArguments", "unknownMethod", "accountNotFound", "accountReadOnly", "cannotCalculateChanges", "invalidResultReference", "unsupportedFilter", "unsupportedSort", "anchorNotFound", "requestTooLarge", "serverUnavailable"].find(fn(k) = why.starts_with(k + "|"))
+            match known {
+                Some(k) => said.push(Said { name: "error", args: o(plus([t("type", k)], detail(why.slice(k.len + 1, why.len)))), call: call })
+                None => {
+                    trouble("{if name.len < 40 { name } else { "a question" }}: {why}")
+                    said.push(Said { name: "error", args: o([t("type", "serverFail")]), call: call })
+                }
+            }
+            continue
+        }
+        said.push(Said { name: name, args: good, call: call })
+    }
+    let state = match (try session(x, me)).get("state") { Some(s) => s, None => json.Json.Null }
+    return http.json(o([json.field("methodResponses", json.Json.List(said.map(fn(s) = json.Json.List([json.Json.Text(s.name), s.args, json.Json.Text(s.call)])))), json.field("sessionState", state)]))
+}
+fn detail(x: Text) -> List[json.Field] = if x == "" { [] } else { [t("description", x)] }
+fn texts(v: Option[json.Json]) -> List[Text]! {
+    let l = match v { Some(x) => match x { List(l) => l, _ => { fail WRONG + "a list is missing" } }, None => { fail WRONG + "a list is missing" } }
+    var out: List[Text] = []
+    for i in l { out.push(match i { Text(x) => x, _ => { fail WRONG + "a list holds something that is no text" } }) }
+    return out
+}
+
+// Puts in what an earlier answer said: `"#ids": {"resultOf": "0", "name": "Email/query", "path": "/ids"}`.
+fn resolved(args: json.Json, said: List[Said]) -> json.Json! {
+    let fields = match args { Object(l) => l, _ => { fail WRONG + "arguments have to be an object" } }
+    var out: List[json.Field] = []
+    for f in fields {
+        if not f.name.starts_with("#") { out.push(f); continue }
+        let name = f.name.slice(1, f.name.len)
+        if fields.any(fn(g) = g.name == name) { fail WRONG + "an argument is there twice" }
+        let from = mailbox.part(f.value, "resultOf")
+        let of = said.find(fn(s) = s.call == from)
+        match of {
+            Some(s) => {
+                if s.name != mailbox.part(f.value, "name") { fail "invalidResultReference|" }
+                let path = mailbox.part(f.value, "path")
+                if not path.starts_with("/") { fail "invalidResultReference|" }
+                let parts = path.split("/")
+                if parts.len > 12 { fail "invalidResultReference|" }
+                out.push(json.field(name, try follow(s.args, parts, 1)))
+            }
+            None => { fail "invalidResultReference|" }
+        }
+    }
+    return o(out)
+}
+fn follow(j: json.Json, path: List[Text], at: Int) -> json.Json! {
+    if at >= path.len { return j }
+    match j {
+        List(l) => {
+            if path[at] != "*" {
+                let i = path[at].parse_int() catch _ { fail "invalidResultReference|" }
+                if i < 0 or i >= l.len { fail "invalidResultReference|" }
+                return follow(l[i], path, at + 1)
+            }
+            var out: List[json.Json] = []
+            for x in l { let y = try follow(x, path, at + 1); match y { List(more) => { for z in more { out.push(z) } }, _ => out.push(y) } }
+            return json.Json.List(out)
+        }
+        _ => return follow(try j.get(path[at].split("~1").join("/").split("~0").join("~")).or_fail("invalidResultReference|"), path, at + 1)
+    }
+}
+
+// The arguments of one question.
+struct Args { all: List[json.Field] }
+fn Args.get(a: Args, name: Text) -> Option[json.Json] = match a.all.find(fn(f) = f.name == name) { Some(f) => if f.value == json.Json.Null { Option.None } else { Option.Some(f.value) }, None => Option.None }
+fn Args.only(a: Args, names: List[Text]) -> ! {
+    for f in a.all { if not names.contains(f.name) { fail WRONG + "unknown argument" } }
+}
+fn Args.text(a: Args, name: Text) -> Text! = match a.get(name) { Some(v) => match v { Text(x) => x, _ => { fail WRONG + name } }, None => { fail WRONG + name + " is missing" } }
+fn Args.number(a: Args, name: Text, otherwise: Int) -> Int! = match a.get(name) { Some(v) => match v { Number(x) => x, _ => { fail WRONG + name } }, None => otherwise }
+fn Args.yes(a: Args, name: Text) -> Bool! = match a.get(name) { Some(v) => match v { Bool(x) => x, _ => { fail WRONG + name } }, None => false }
+fn Args.texts(a: Args, name: Text) -> Option[List[Text]]! = match a.get(name) { Some(v) => Option.Some(texts(Option.Some(v)) catch _ { fail WRONG + name }), None => Option.None }
+
+fn one(x: Site, me: people.Person, name: Text, args: json.Json, using: List[Text]) -> json.Json! uses net.connect, clock {
+    let a = Args { all: match args { Object(l) => l, _ => [] } }
+    if name == "Core/echo" and using.contains(CORE) { return args }
+    if not using.contains(MAIL) { fail "unknownMethod|" }
+    let parts = name.split("/")
+    if parts.len != 2 or not ["Mailbox", "Email", "Thread", "SearchSnippet"].contains(parts[0]) { fail "unknownMethod|" }
+    let id = try a.text("accountId")
+    if ["set", "copy", "import"].contains(parts[1]) { let there = try tables.for_person(x.db, me.id, fn(d) = scope(d, me, id)); fail "accountReadOnly|" }
+    if parts[1] == "queryChanges" { fail "cannotCalculateChanges|" }
+    return match name {
+        "Mailbox/get" => try mailbox_get(x, me, id, a)
+        "Mailbox/query" => try mailbox_query(x, me, id, a)
+        "Mailbox/changes" => try changes(x, me, id, a, "Mailbox")
+        "Email/get" => try email_get(x, me, id, a)
+        "Email/query" => try email_query(x, me, id, a)
+        "Email/changes" => try changes(x, me, id, a, "Email")
+        "Thread/get" => try thread_get(x, me, id, a)
+        "Thread/changes" => try changes(x, me, id, a, "Thread")
+        "SearchSnippet/get" => try snippets(x, me, id, a)
+        _ => { fail "unknownMethod|" }
+    }
+}
+
+// The accounts that are meant, all of them the person's own.
+fn scope(d: postgres.Database, me: people.Person, id: Text) -> List[Own]! {
+    let mine = try own(d, me)
+    if id == "all" { return mine }
+    let one = mine.filter(fn(a) = "a{a.id}" == id)
+    if one.len != 1 { fail "accountNotFound|" }
+    return one
+}
+fn list(l: List[Own]) -> Text = l.map(fn(a) = "{a.id}").join(",")
+// How far everything has changed. For `all`, that is one number for each account.
+fn state(id: Text, l: List[Own]) -> Text = if id == "all" { if l.len == 0 { "none" } else { l.map(fn(a) = "{a.id}.{a.version}").join("-") } } else { "{l[0].version}" }
+
+fn role(x: Text) -> Option[Text] = if x == "" { Option.None } else { Option.Some(x) }
+struct Folder { id: Int, account: Int, raw: Text, name: Text, parent: Int, role: Text, total: Int, unread: Int, threads: Int, unread_threads: Int }
+fn folders(d: postgres.Database, me: people.Person, which: List[Own]) -> List[Folder]! {
+    var all: List[Folder] = []
+    var ends: List[Text] = []
+    let ours = list(which)
+    for r in try d.rows("select f.id, f.account, f.name, f.role, f.delimiter, count(p.uid) as total, count(p.uid) filter (where p.flags & 1 = 0) as unread, count(distinct coalesce(m.thread, -m.id)) as threads, count(distinct coalesce(m.thread, -m.id)) filter (where p.flags & 1 = 0) as unread_threads from folders f left join (places p join messages m on m.id = p.message and m.gone is null) on p.folder = f.id where f.person = {me.id} and f.account = any (string_to_array({ours}, {","})::bigint[]) and f.name is not null group by f.id order by f.account, f.id") {
+        let id = try r.int("id")
+        let raw = try me.key.open(try r.bytes("name"), mailbox.about_name(id))
+        all.push(Folder { id: id, account: try r.int("account"), raw: raw, name: "", parent: 0, role: try r.text("role"), total: try r.int("total"), unread: try r.int("unread"), threads: try r.int("threads"), unread_threads: try r.int("unread_threads") })
+        ends.push(try r.text("delimiter"))
+    }
+    var place: Map[Text, Int] = Map.new()
+    for f in all { place.set("{f.account} {f.raw}", f.id) }
+    var roles: Set[Text] = Set.new()
+    for i in 0..all.len {
+        // The nearest folder around it that is really there.
+        let parts = if ends[i] == "" { [all[i].raw] } else { all[i].raw.split(ends[i]) }
+        var name = all[i].raw
+        var above = ""
+        for k in 1..parts.len {
+            above += (if k > 1 { ends[i] } else { "" }) + parts[k - 1]
+            match place.get("{all[i].account} {above}") { Some(id) => { all[i].parent = id; name = all[i].raw.slice(above.len + ends[i].len, all[i].raw.len) }, None => {} }
+        }
+        all[i].name = if all[i].role == "inbox" { "Inbox" } else { imap.shown(name) }
+        // Of each kind, an account has one.
+        if all[i].role != "" and not roles.add("{all[i].account} {all[i].role}") { all[i].role = "" }
+    }
+    return all
+}
+const KINDS = "inbox drafts sent archive junk trash all flagged"
+fn mailbox_json(f: Folder, all: Bool, want: Option[List[Text]]) -> json.Json {
+    let may = fn(name: Text) -> json.Field = b(name, name == "mayReadItems")
+    // Several accounts have several inboxes, and a role may be there once. So `all` says it under another name.
+    let fields = [t("id", "f{f.id}"), t("name", f.name), maybe("parentId", if f.parent > 0 { Option.Some("f{f.parent}") } else { Option.None }), maybe("role", if all { Option.None } else { role(f.role) }), n("sortOrder", words(KINDS).index_of(f.role).otherwise(9) + 1),
+        n("totalEmails", f.total), n("unreadEmails", f.unread), n("totalThreads", f.threads), n("unreadThreads", f.unread_threads),
+        json.field("myRights", o(["mayReadItems", "mayAddItems", "mayRemoveItems", "maySetSeen", "maySetKeywords", "mayCreateChild", "mayRename", "mayDelete", "maySubmit"].map(may))), b("isSubscribed", true), maybe("kind", role(f.role)), t("account", "a{f.account}")]
+    return picked(fields, want)
+}
+fn picked(fields: List[json.Field], want: Option[List[Text]]) -> json.Json = match want { Some(w) => o(fields.filter(fn(f) = f.name == "id" or w.contains(f.name))), None => o(fields) }
+fn known(want: Option[List[Text]], names: List[Text]) -> ! { match want { Some(l) => { for w in l { if not names.contains(w) { fail WRONG + "properties" } } }, None => {} } }
+fn wanted(a: Args) -> Option[List[Text]]! {
+    let l = try a.texts("ids")
+    match l { Some(x) => { if x.len > OBJECTS { fail "requestTooLarge|" } }, None => {} }
+    return l.map(fn(x) = Set.of(x).items())
+}
+fn got(id: Text, state: Text, list: List[json.Json], missing: List[Text]) -> json.Json = o([t("accountId", id), t("state", state), json.field("list", json.Json.List(list)), ids("notFound", missing)])
+
+fn mailbox_get(x: Site, me: people.Person, id: Text, a: Args) -> json.Json! {
+    try a.only(["accountId", "ids", "properties"])
+    let want = try a.texts("properties")
+    try known(want, ["id", "name", "parentId", "role", "sortOrder", "totalEmails", "unreadEmails", "totalThreads", "unreadThreads", "myRights", "isSubscribed", "kind", "account"])
+    let some = try wanted(a)
+    return tables.for_person(x.db, me.id, fn(d) -> json.Json! {
+        let which = try scope(d, me, id)
+        let all = try folders(d, me, which)
+        let show = match some { Some(l) => all.filter(fn(f) = l.contains("f{f.id}")), None => all }
+        let missing = match some { Some(l) => l.filter(fn(i) = not all.any(fn(f) = "f{f.id}" == i)), None => [] }
+        return got(id, state(id, which), show.map(fn(f) = mailbox_json(f, id == "all", want)), missing)
+    })
+}
+fn mailbox_query(x: Site, me: people.Person, id: Text, a: Args) -> json.Json! {
+    try a.only(["accountId", "filter", "sort", "position", "limit", "calculateTotal", "anchor", "anchorOffset", "sortAsTree", "filterAsTree"])
+    let f = Args { all: match a.get("filter") { Some(v) => match v { Object(l) => l, _ => { fail WRONG + "filter" } }, None => [] } }
+    for k in f.all { if not ["role", "hasAnyRole", "name", "parentId", "isSubscribed"].contains(k.name) { fail "unsupportedFilter|" } }
+    match a.get("sort") { Some(v) => match v { List(l) => { for s in l { if not ["name", "sortOrder"].contains(mailbox.part(s, "property")) { fail "unsupportedSort|" } } }, _ => { fail WRONG + "sort" } }, None => {} }
+    if a.get("anchor").is_some() { fail WRONG + "anchor" }
+    let by_name = match a.get("sort") { Some(v) => match v { List(l) => l.len > 0 and mailbox.part(l[0], "property") == "name", _ => false }, None => false }
+    let start = try a.number("position", 0)
+    let most = try a.number("limit", OBJECTS)
+    if most < 0 { fail WRONG + "limit" }
+    return tables.for_person(x.db, me.id, fn(d) -> json.Json! {
+        let which = try scope(d, me, id)
+        var all = try folders(d, me, which)
+        for k in f.all {
+            if k.name == "role" { all = all.filter(fn(m) = json.Json.Text(m.role) == k.value or m.role == "" and k.value == json.Json.Null) }
+            if k.name == "hasAnyRole" { all = all.filter(fn(m) = json.Json.Bool(m.role != "") == k.value) }
+            if k.name == "parentId" { all = all.filter(fn(m) = json.Json.Text("f{m.parent}") == k.value or m.parent == 0 and k.value == json.Json.Null) }
+            if k.name == "isSubscribed" { all = all.filter(fn(m) = k.value == json.Json.Bool(true)) }
+            if k.name == "name" { let w = filters.plain(match k.value { Text(v) => v, _ => "" }); all = all.filter(fn(m) = filters.plain(m.name).contains(w)) }
+        }
+        let rank = fn(m: Folder) -> Int = words(KINDS).index_of(m.role).otherwise(9)
+        let sorted = all.sorted_by(fn(p, q) = if not by_name and rank(p) != rank(q) { rank(p) < rank(q) } else { filters.plain(p.name) < filters.plain(q.name) })
+        let from = if start < 0 { if sorted.len + start < 0 { 0 } else { sorted.len + start } } else { start }
+        var out: List[Text] = []
+        for i in from..sorted.len { if out.len < most { out.push("f{sorted[i].id}") } }
+        return o(plus([t("accountId", id), t("queryState", state(id, which)), b("canCalculateChanges", false), n("position", from), ids("ids", out)], if try a.yes("calculateTotal") { [n("total", sorted.len)] } else { [] }))
+    })
+}
+
+fn email_id(id: Int, turn: Int) -> Text = if turn == 0 { "m{id}" } else { "m{id}-{turn}" }
+fn thread_id(thread: Int) -> Text = if thread < 0 { "u{-thread}" } else { "t{thread}" }
+// The number of a message and how often it came back, from an id such as "m12" or "m12-1".
+fn parsed(id: Text) -> Option[find.Hit] {
+    let parts = id.split("-")
+    if parts.len > 2 { return Option.None }
+    let first = find.number_of("m", parts[0]) catch _ { return Option.None }
+    let turn = if parts.len == 2 { find.number_of("x", "x" + parts[1]) catch _ { return Option.None } } else { 0 }
+    let hit = find.Hit { id: first, turn: turn, thread: 0 }
+    return if email_id(first, turn) == id { Option.Some(hit) } else { Option.None }
+}
+
+fn order(a: Args) -> List[find.Order]! {
+    let l = match a.get("sort") { Some(v) => match v { List(l) => l, _ => { fail WRONG + "sort" } }, None => [] }
+    if l.len > 5 { fail WRONG + "sort" }
+    var out: List[find.Order] = []
+    for s in l {
+        let up = match s.get("isAscending") { Some(v) => match v { Bool(b) => b, _ => { fail WRONG + "sort" } }, None => true }
+        let by = mailbox.part(s, "property")
+        if by == "hasKeyword" and mailbox.part(s, "keyword") == "" { fail WRONG + "sort" }
+        out.push(find.Order { by: by, up: up, keyword: mailbox.part(s, "keyword") })
+    }
+    return out
+}
+fn names(d: postgres.Database, me: people.Person, which: List[Own]) -> find.Names! {
+    var f: Map[Int, Text] = Map.new()
+    for x in try folders(d, me, which) { f.set(x.id, if x.role == "inbox" { "inbox" } else { imap.shown(x.raw) }) }
+    var a: Map[Int, Text] = Map.new()
+    for x in which { a.set(x.id, x.name + " " + x.address) }
+    return find.Names { folders: f, accounts: a }
+}
+fn email_query(x: Site, me: people.Person, id: Text, a: Args) -> json.Json! uses clock {
+    try a.only(["accountId", "filter", "sort", "position", "anchor", "anchorOffset", "limit", "calculateTotal", "collapseThreads", "clock"])
+    let s = try find.read(a.get("filter"), try order(a), try a.yes("collapseThreads"), try shift(a))
+    let limit = try a.number("limit", 50)
+    if limit < 0 { fail WRONG + "limit" }
+    let most = if limit > OBJECTS { OBJECTS } else { limit }
+    var anchor: Option[find.Hit] = Option.None
+    match a.get("anchor") { Some(v) => { anchor = Option.Some(try parsed(match v { Text(i) => i, _ => { fail WRONG + "anchor" } }).or_fail("anchorNotFound|")) }, None => {} }
+    let part = find.Part { start: if anchor.is_some() { try a.number("anchorOffset", 0) } else { try a.number("position", 0) }, anchor: anchor, most: most, total: try a.yes("calculateTotal") }
+    if part.start > 10000000 or part.start < -10000000 { fail WRONG + "position" }
+    return tables.for_person(x.db, me.id, fn(d) -> json.Json! {
+        let which = try scope(d, me, id)
+        let f = try s.run(d, me, if id == "all" { Option.None } else { Option.Some(which[0].id) }, try names(d, me, which), part)
+        let counted = plus([t("accountId", id), t("queryState", state(id, which)), b("canCalculateChanges", false), n("position", f.start), ids("ids", f.hits.map(fn(h) = email_id(h.id, h.turn)))], match f.total { Some(c) => [n("total", c)], None => [] })
+        return o(plus(counted, if most != limit { [n("limit", most)] } else { [] }))
+    })
+}
+fn shift(a: Args) -> Int! {
+    let m = try a.number("clock", 0)
+    if m < -1440 or m > 1440 { fail WRONG + "clock" }
+    return m
+}
+
+const LISTED = "id blobId threadId mailboxIds keywords size receivedAt messageId inReplyTo references sender from to cc bcc replyTo subject sentAt hasAttachment preview"
+const ADDED = "account trust trustReason code codeExpires codeHeld codeSite trouble isWhole missing isDamaged isNewsletter"
+const INSIDE = "bodyValues textBody htmlBody attachments headers"
+struct Mail { id: Int, turn: Int, account: Int, mark: Text, row: sql.Row, card: json.Json, raw: Text }
+
+fn email_get(x: Site, me: people.Person, id: Text, a: Args) -> json.Json! uses net.connect, clock {
+    try a.only(["accountId", "ids", "properties", "bodyProperties", "fetchTextBodyValues", "fetchHTMLBodyValues", "fetchAllBodyValues", "maxBodyValueBytes"])
+    let want = (try a.texts("properties")).otherwise(plus(words(LISTED), words(INSIDE).filter(fn(i) = i != "headers")))
+    for w in want { if not words(LISTED).contains(w) and not words(ADDED).contains(w) and not words(INSIDE).contains(w) and not (w.starts_with("header:") and w.split(":").len == 2 and w.len > 7) { fail WRONG + "properties" } }
+    let inside = want.any(fn(w) = words(INSIDE).contains(w) or w.starts_with("header:"))
+    let some = try (try wanted(a)).or_fail("requestTooLarge|name the messages")
+    if inside and some.len > OPENED { fail "requestTooLarge|" }
+    let hits = some.map(parsed)
+    let numbers = hits.filter(fn(h) = h.is_some()).map(fn(h) = "{h.otherwise(find.Hit { id: 0, turn: 0, thread: 0 }).id}").join(",")
+    var stand = ""
+    let found = try tables.for_person(x.db, me.id, fn(d) -> Got! {
+        let which = try scope(d, me, id)
+        let ours = list(which)
+        // What was sent stays with the database unless somebody opens the message.
+        let q = sql.raw("select m.id, m.turn, m.account, m.mark, coalesce(m.thread, -m.id) as thread, m.size, m.whole, m.at::text as at, m.card, m.trouble, case when m.code_until > now() then m.code end as code, case when m.code_until > now() then m.code_until::text end as code_until, (select json_agg(json_build_array(p.folder, p.uid, p.flags, translate(encode(p.words, 'base64'), E'\\n', ''))) from places p where p.message = m.id)::text as places").add(sql.raw(if inside { ", m.raw" } else { "" }))
+            .add(sql.query(" from messages m where m.person = {me.id} and m.gone is null and m.account = any (string_to_array({ours}, {","})::bigint[]) and m.id = any (string_to_array({numbers}, {","})::bigint[])"))
+        return Got { state: state(id, which), rows: try d.rows(q) }
+    })
+    var out: List[json.Json] = []
+    var missing: List[Text] = []
+    for i in 0..some.len {
+        var there = false
+        match hits[i] {
+            Some(h) => {
+                for r in found.rows { if try r.int("id") == h.id and try r.int("turn") == h.turn { there = true; out.push(try mail(x, me, r, want, inside, a)) } }
+            }
+            None => {}
+        }
+        if not there { missing.push(some[i]) }
+    }
+    return got(id, found.state, out, missing)
+}
+struct Got { state: Text, rows: List[sql.Row] }
+
+fn person(p: json.Json) -> json.Json = o([maybe("name", role(mailbox.part(p, "name"))), t("email", mailbox.part(p, "address"))])
+fn people_of(card: json.Json, name: Text) -> json.Json = match card.get(name) { Some(v) => match v { List(l) => if l.len == 0 { json.Json.Null } else { json.Json.List(l.map(person)) }, _ => json.Json.Null }, None => json.Json.Null }
+fn some(card: json.Json, name: Text) -> json.Json = match card.get(name) { Some(v) => match v { List(l) => if l.len == 0 { json.Json.Null } else { v }, Text(x) => if x == "" { json.Json.Null } else { v }, _ => v }, None => json.Json.Null }
+fn is_true(card: json.Json, name: Text) -> Bool = card.get(name) == Option.Some(json.Json.Bool(true))
+
+fn mail(x: Site, me: people.Person, r: sql.Row, want: List[Text], inside: Bool, a: Args) -> json.Json! uses net.connect, clock {
+    let account = try r.int("account")
+    let mark = try r.text("mark")
+    let id = email_id(try r.int("id"), try r.int("turn"))
+    let p = try find.places(me, try r.maybe_text("places"))
+    let card = match try r.maybe_bytes("card") { Some(c) => try json.parse(try me.key.open(c, mailbox.about(account, mark, "card"))), None => json.Json.Null }
+    let code = match try r.maybe_bytes("code") { Some(c) => Option.Some(try me.key.open(c, mailbox.about(account, mark, "code"))), None => Option.None }
+    var marks: List[Text] = []
+    for k in ["$seen", "$answered", "$flagged", "$draft"] { if p.flags & find.flag(k) != 0 { marks.push(k) } }
+    for l in p.labels { if not marks.contains(l) { marks.push(l) } }
+    let number = match card.get("message_id") { Some(v) => match v { Text(n) => json.texts([n]), _ => json.Json.Null }, None => json.Json.Null }
+    let files = match card.get("files") { Some(v) => match v { Number(c) => c > 0, _ => false }, None => false }
+    var all = [t("id", id), t("blobId", id), t("threadId", thread_id(try r.int("thread"))), yes("mailboxIds", p.folders.map(fn(f) = "f{f}")), yes("keywords", marks), n("size", try r.int("size")), t("receivedAt", second(mailbox.rfc(try r.text("at")))),
+        json.field("messageId", number), json.field("inReplyTo", some(card, "in_reply_to")), json.field("references", some(card, "references")),
+        json.field("sender", people_of(card, "sender")), json.field("from", people_of(card, "from")), json.field("to", people_of(card, "to")), json.field("cc", people_of(card, "cc")), json.field("bcc", people_of(card, "bcc")), json.field("replyTo", people_of(card, "reply_to")),
+        json.field("subject", some(card, "subject")), json.field("sentAt", some(card, "date")), b("hasAttachment", files), t("preview", mailbox.part(card, "preview")),
+        t("account", "a{account}"), maybe("trust", role(mailbox.part(card, "trust"))), maybe("trustReason", role(mailbox.part(card, "reason"))), maybe("code", code), maybe("codeExpires", (try r.maybe_text("code_until")).map(fn(u) = second(mailbox.rfc(u)))), b("codeHeld", is_true(card, "code_held")), maybe("codeSite", role(mailbox.part(card, "site"))),
+        maybe("trouble", try r.maybe_text("trouble")), b("isWhole", try r.bool("whole")), json.field("missing", some(card, "missing")), b("isDamaged", is_true(card, "damaged")), b("isNewsletter", some(card, "list_id") != json.Json.Null)]
+    if inside { for f in try opened(x, id, try me.key.open(try r.bytes("raw"), mailbox.about(account, mark, "as it came")), want, a) { all.push(f) } }
+    return picked(all, Option.Some(want))
+}
+// JMAP wants no parts of a second in these.
+fn second(t: Text) -> Text {
+    let dot = t.find(".")
+    return if dot > 0 { t.slice(0, dot) + "Z" } else { t }
+}
+
+// What only the message itself says. It is read by the program that is locked in for that.
+fn opened(x: Site, id: Text, raw: Text, want: List[Text], a: Args) -> List[json.Field]! uses net.connect, clock {
+    let j = json.parse(mailbox.ask(x.reader, raw) catch _ { fail "serverUnavailable|the program that reads messages does not answer" }) catch _ { fail "serverUnavailable|the program that reads messages does not answer" }
+    let text = mailbox.part(j, "text")
+    let html = mailbox.part(j, "html")
+    let whole = fn(name: Text, kind: Text, size: Int) -> json.Json = o([t("partId", name), json.field("blobId", json.Json.Null), n("size", size), json.field("name", json.Json.Null), t("type", kind), t("charset", "utf-8"), json.field("disposition", json.Json.Null), json.field("cid", json.Json.Null)])
+    let as_text = if text != "" { [whole("text", "text/plain", text.len)] } else { [] }
+    let as_html = if html != "" { [whole("html", "text/html", html.len)] } else { [] }
+    var files: List[json.Json] = []
+    match j.get("attachments") {
+        Some(v) => match v {
+            List(l) => for f in l {
+                let part = match f.get("part") { Some(p) => match p { Number(k) => k, _ => 0 }, None => 0 }
+                let size = match f.get("size") { Some(p) => match p { Number(k) => k, _ => 0 }, None => 0 }
+                files.push(o([t("partId", "{part}"), t("blobId", "{id}.{part}"), n("size", size), maybe("name", role(mailbox.part(f, "name"))), t("type", if mailbox.part(f, "type") == "" { "application/octet-stream" } else { mailbox.part(f, "type") }), json.field("charset", json.Json.Null), t("disposition", if is_true(f, "inline") { "inline" } else { "attachment" }), maybe("cid", role(mailbox.part(f, "content_id")))]))
+            }
+            _ => {}
+        }
+        None => {}
+    }
+    var values: List[json.Field] = []
+    let most = try a.number("maxBodyValueBytes", 0)
+    if most < 0 { fail WRONG + "maxBodyValueBytes" }
+    let every = try a.yes("fetchAllBodyValues")
+    let value = fn(name: Text, full: Text) -> json.Field {
+        let cut = if most > 0 { letters.first(full, most) } else { full }
+        return json.field(name, o([t("value", cut), b("isEncodingProblem", is_true(j, "damaged")), b("isTruncated", cut.len < full.len or some(j, "missing") != json.Json.Null)]))
+    }
+    // Where one of the two is missing, the other one stands for it.
+    let for_text = every or try a.yes("fetchTextBodyValues")
+    let for_html = every or try a.yes("fetchHTMLBodyValues")
+    if text != "" and (for_text or for_html and html == "") { values.push(value("text", text)) }
+    if html != "" and (for_html or for_text and text == "") { values.push(value("html", html)) }
+    let head = match j.get("head") { Some(v) => match v { Number(k) => if k >= 0 and k <= raw.len { k } else { raw.len }, _ => raw.len }, None => raw.len }
+    let lines = headers(raw.slice(0, head))
+    var out = [json.field("textBody", json.Json.List(if as_text.len > 0 { as_text } else { as_html })), json.field("htmlBody", json.Json.List(if as_html.len > 0 { as_html } else { as_text })), json.field("attachments", json.Json.List(files)), json.field("bodyValues", o(values)), json.field("headers", json.Json.List(lines.map(fn(h) = o([t("name", h.name), t("value", h.value)]))))]
+    for w in want {
+        if w.starts_with("header:") {
+            let name = letters.fold(w.slice(7, w.len))
+            var last: Option[Text] = Option.None
+            for h in lines { if letters.fold(h.name) == name { last = Option.Some(h.value) } }
+            out.push(maybe(w, last))
+        }
+    }
+    return out
+}
+struct Header { name: Text, value: Text }
+// The lines above the text, as they came. A line that starts with a space belongs to the one before it.
+fn headers(head: Text) -> List[Header] {
+    var out: List[Header] = []
+    for l in head.split("\n") {
+        let line = if l.ends_with("\r") { l.slice(0, l.len - 1) } else { l }
+        if line == "" { continue }
+        if (line.starts_with(" ") or line.starts_with("\t")) and out.len > 0 { out[out.len - 1].value += "\r\n" + line; continue }
+        let colon = line.find(":")
+        if colon > 0 and out.len < 2000 { out.push(Header { name: line.slice(0, colon).trim(), value: line.slice(colon + 1, line.len) }) }
+    }
+    return out
+}
+
+fn thread_get(x: Site, me: people.Person, id: Text, a: Args) -> json.Json! {
+    try a.only(["accountId", "ids", "properties"])
+    let want = try a.texts("properties")
+    try known(want, ["id", "emailIds"])
+    let some = try (try wanted(a)).or_fail("requestTooLarge|name the conversations")
+    var threads: List[Text] = ["0"]
+    var alone: List[Text] = ["0"]
+    for s in some {
+        threads.push("{find.number_of("t", s) catch _ { 0 }}")
+        alone.push("{find.number_of("u", s) catch _ { 0 }}")
+    }
+    let first = threads.join(",")
+    let second = alone.join(",")
+    return tables.for_person(x.db, me.id, fn(d) -> json.Json! {
+        let which = try scope(d, me, id)
+        let ours = list(which)
+        var all: Map[Text, List[Text]] = Map.new()
+        for r in try d.rows("select id, turn, coalesce(thread, -id) as thread from messages where person = {me.id} and gone is null and account = any (string_to_array({ours}, {","})::bigint[]) and (thread = any (string_to_array({first}, {","})::bigint[]) or thread is null and id = any (string_to_array({second}, {","})::bigint[])) order by at, id") {
+            let name = thread_id(try r.int("thread"))
+            var l = all.get(name).otherwise([])
+            l.push(email_id(try r.int("id"), try r.int("turn")))
+            all.set(name, l)
+        }
+        return got(id, state(id, which), some.filter(fn(s) = all.has(s)).map(fn(s) = picked([t("id", s), ids("emailIds", all.get(s).otherwise([]))], want)), some.filter(fn(s) = not all.has(s)))
+    })
+}
+
+// What is new since an app last looked.
+fn changes(x: Site, me: people.Person, id: Text, a: Args, kind: Text) -> json.Json! {
+    try a.only(["accountId", "sinceState", "maxChanges"])
+    let since = try a.text("sinceState")
+    let most = try a.number("maxChanges", 1000)
+    if most < 1 { fail WRONG + "maxChanges" }
+    return tables.for_person(x.db, me.id, fn(d) -> json.Json! {
+        let which = try scope(d, me, id)
+        var then: Map[Int, Int] = Map.new()
+        if id == "all" {
+            if since != "none" { for p in since.split("-") { let q = p.split("."); if q.len != 2 { fail "cannotCalculateChanges|" }; then.set(q[0].parse_int() catch _ { fail "cannotCalculateChanges|" }, q[1].parse_int() catch _ { fail "cannotCalculateChanges|" }) } }
+            // Nobody knows any more what was in an account that is gone.
+            for k in then.keys() { if not which.any(fn(w) = w.id == k) { fail "cannotCalculateChanges|" } }
+        } else { then.set(which[0].id, since.parse_int() catch _ { fail "cannotCalculateChanges|" }) }
+        var made: List[Text] = []
+        var changed: List[Text] = []
+        var ended: List[Text] = []
+        for w in which {
+            let from = then.get(w.id).otherwise(-1)
+            if from == w.version { continue }
+            if from > w.version or from >= 0 and from < w.floor or from < 0 and then.has(w.id) { fail "cannotCalculateChanges|" }
+            if kind == "Mailbox" {
+                for r in try d.rows("select id, made > {from} as new from folders where account = {w.id} and person = {me.id} and name is not null and changed > {from} order by id limit 6000") { if try r.bool("new") { made.push("f{try r.int("id")}") } else { changed.push("f{try r.int("id")}") } }
+                for r in try d.rows("select distinct item from removed where account = {w.id} and person = {me.id} and kind = 'folder' and version > {from} limit 6000") { ended.push("f{try r.int("item")}") }
+            }
+            if kind == "Email" {
+                for r in try d.rows("select id, turn, made > {from} as new from messages where account = {w.id} and person = {me.id} and gone is null and changed > {from} order by id limit {most + 1}") { let i = email_id(try r.int("id"), try r.int("turn")); if try r.bool("new") { made.push(i) } else { changed.push(i) } }
+                for r in try d.rows("select distinct item, turn from removed where account = {w.id} and person = {me.id} and kind = 'message' and version > {from} limit {most + 1}") { ended.push(email_id(try r.int("item"), try r.int("turn"))) }
+            }
+            if kind == "Thread" {
+                // A conversation changes when a message comes or goes, and not when somebody reads one.
+                for r in try d.rows("with t as (select coalesce(thread, -id) as thread from messages where account = {w.id} and person = {me.id} and gone is null and made > {from} union select coalesce(thread, -item) from removed where account = {w.id} and person = {me.id} and kind = 'message' and version > {from}) select t.thread, (select min(m.made) from messages m where m.account = {w.id} and m.gone is null and coalesce(m.thread, -m.id) = t.thread) as first, exists (select from removed r where r.account = {w.id} and r.kind = 'message' and r.version > {from} and coalesce(r.thread, -r.item) = t.thread) as lost from t order by t.thread limit {most + 1}") {
+                    let i = thread_id(try r.int("thread"))
+                    match try r.maybe_int("first") { None => ended.push(i), Some(f) => if f > from and not try r.bool("lost") { made.push(i) } else { changed.push(i) } }
+                }
+            }
+        }
+        // An app that missed this much is better off with asking for everything.
+        if made.len + changed.len + ended.len > most { fail "cannotCalculateChanges|" }
+        return o(plus([t("accountId", id), t("oldState", since), t("newState", state(id, which)), b("hasMoreChanges", false), ids("created", made), ids("updated", changed), ids("destroyed", ended)], if kind == "Mailbox" { [json.field("updatedProperties", json.Json.Null)] } else { [] }))
+    })
+}
+
+// Shows why something was found: the subject and a piece of the text, with the words marked.
+fn snippets(x: Site, me: people.Person, id: Text, a: Args) -> json.Json! uses net.connect, clock {
+    try a.only(["accountId", "filter", "emailIds", "clock"])
+    let s = try find.read(a.get("filter"), [], false, try shift(a))
+    let some = Set.of((try a.texts("emailIds")).otherwise([])).items()
+    if some.len > OPENED { fail "requestTooLarge|" }
+    let hits = some.map(parsed)
+    let numbers = hits.filter(fn(h) = h.is_some()).map(fn(h) = "{h.otherwise(find.Hit { id: 0, turn: 0, thread: 0 }).id}").join(",")
+    let rows = try tables.for_person(x.db, me.id, fn(d) -> List[sql.Row]! {
+        let ours = list(try scope(d, me, id))
+        return d.rows("select id, turn, account, mark, card, raw from messages where person = {me.id} and gone is null and account = any (string_to_array({ours}, {","})::bigint[]) and id = any (string_to_array({numbers}, {","})::bigint[])")
+    })
+    var out: List[json.Json] = []
+    var missing: List[Text] = []
+    for i in 0..some.len {
+        var there = false
+        for r in rows {
+            if email_id(try r.int("id"), try r.int("turn")) != some[i] { continue }
+            there = true
+            let account = try r.int("account")
+            let mark = try r.text("mark")
+            let card = match try r.maybe_bytes("card") { Some(c) => try json.parse(try me.key.open(c, mailbox.about(account, mark, "card"))), None => json.Json.Null }
+            let subject = marked(mailbox.part(card, "subject"), s.words, 1000)
+            var piece = marked(mailbox.part(card, "preview"), s.words, 255)
+            if not piece.is_some() and s.words.len > 0 {
+                // It stands further down.
+                let j = json.parse(mailbox.ask(x.reader, try me.key.open(try r.bytes("raw"), mailbox.about(account, mark, "as it came"))) catch _ { "null" }) catch _ { json.Json.Null }
+                piece = marked(if mailbox.part(j, "text").trim() != "" { mailbox.part(j, "text") } else { mailbox.part(j, "html_text") }, s.words, 255)
+            }
+            out.push(o([t("emailId", some[i]), maybe("subject", subject), maybe("preview", piece)]))
+        }
+        if not there { missing.push(some[i]) }
+    }
+    return o([t("accountId", id), json.field("list", json.Json.List(out)), json.field("notFound", if missing.len == 0 { json.Json.Null } else { json.texts(missing) })])
+}
+// The part of a text around the first word that was found, with all of them between <mark> and </mark>. The rest can't be HTML.
+// None if there is none. Words are compared without accents and capitals, so each letter remembers where it stood.
+fn marked(whole: Text, words: List[Text], most: Int) -> Option[Text] {
+    let all = letters.first(whole, 200000).chars()
+    var small = ""
+    var from: List[Int] = []
+    for i in 0..all.len {
+        let p = filters.plain(all[i])
+        small += p
+        for k in 0..p.len { from.push(i) }
+    }
+    var on: List[Bool] = all.map(fn(c) = false)
+    var first = all.len
+    for w in words {
+        if w == "" { continue }
+        var at = 0
+        while at < small.len {
+            let k = letters.find(small, at, w)
+            if k < 0 { break }
+            for q in from[k]..from[k + w.len - 1] + 1 { on[q] = true }
+            if from[k] < first { first = from[k] }
+            at = k + w.len
+        }
+    }
+    if first == all.len { return Option.None }
+    var i = if first > 40 { first - 40 } else { 0 }
+    var out = if i > 0 { "…" } else { "" }
+    var open = false
+    var count = 0
+    while i < all.len and count < most {
+        if on[i] != open { out += if open { "</mark>" } else { "<mark>" }; open = on[i] }
+        let c = all[i]
+        out += if c == "\n" or c == "\r" or c == "\t" { " " } else { http.escape(c) }
+        count += c.len
+        i += 1
+    }
+    if open { out += "</mark>" }
+    return Option.Some(if i < all.len { out + "…" } else { out })
+}
+
+// A whole message as it came, or one of its attachments. None if it is not there.
+pub fn blob(x: Site, me: people.Person, account: Text, name: Text) -> Option[Text]! uses net.connect, clock {
+    let parts = name.split(".")
+    if parts.len > 2 { return Option.None }
+    let hit = match parsed(parts[0]) { Some(h) => h, None => { return Option.None } }
+    let number = if parts.len == 2 { find.number_of("p", "p" + parts[1]) catch _ { return Option.None } } else { -1 }
+    let row = tables.for_person(x.db, me.id, fn(d) -> Option[sql.Row]! {
+        let ours = list(try scope(d, me, account))
+        return d.first("select account, mark, raw from messages where person = {me.id} and gone is null and account = any (string_to_array({ours}, {","})::bigint[]) and id = {hit.id} and turn = {hit.turn}")
+    }) catch why { if why.starts_with("accountNotFound") { return Option.None }; fail why }
+    return match row {
+        Some(r) => {
+            let raw = try me.key.open(try r.bytes("raw"), mailbox.about(try r.int("account"), try r.text("mark"), "as it came"))
+            return if number < 0 { Option.Some(raw) } else { try mailbox.attachment(x.reader, raw, number) }
+        }
+        None => Option.None
+    }
+}
+
+// How far each account has changed, for telling an app about news.
+pub fn versions(db: postgres.Database, me: Int) -> List[json.Field]! {
+    var out: List[json.Field] = []
+    var all: List[Text] = []
+    let line = fn(id: Text, s: Text) -> json.Field = json.field(id, o([t("Email", s), t("Mailbox", s), t("Thread", s)]))
+    for r in try tables.for_person(db, me, fn(d) = d.rows("select id, version from accounts where person = {me} order by id")) {
+        out.push(line("a{try r.int("id")}", "{try r.int("version")}"))
+        all.push("{try r.int("id")}.{try r.int("version")}")
+    }
+    out.push(line("all", if all.len == 0 { "none" } else { all.join("-") }))
+    return out
+}

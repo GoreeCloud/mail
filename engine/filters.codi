@@ -178,6 +178,30 @@ pub fn read(t: Text, now: Int) -> Filter! {
     return Filter { steps: out }
 }
 
+// The words that a filter looks for, to show why something was found. What must not be there is no reason.
+pub fn words(f: Filter) -> List[Text] {
+    var stack: List[List[Text]] = []
+    for s in f.steps {
+        match s {
+            Any(t) => stack.push([t])
+            Name(t) => stack.push([t])
+            Subject(t) => stack.push([t])
+            Opposite => { let gone = stack.pop(); stack.push([]) }
+            Both => { let b = stack.pop(); let a = stack.pop(); stack.push(joined(a, b)) }
+            Either => { let b = stack.pop(); let a = stack.pop(); stack.push(joined(a, b)) }
+            _ => stack.push([])
+        }
+    }
+    return if stack.len == 0 { [] } else { stack[0] }
+}
+// Whether a filter asks for a yes-or-no fact, such as `is:unread`.
+pub fn asks_facts(f: Filter) -> Bool = f.steps.any(fn(s) = match s { Flag(b, w) => true, _ => false })
+fn joined(a: List[Text], b: List[Text]) -> List[Text] {
+    var out = a
+    for t in b { if not out.contains(t) { out.push(t) } }
+    return out
+}
+
 fn one(s: Step, m: Item) -> Bool = match s {
     Any(t) => m.text.contains(t)
     Name(t) => m.name.contains(t) or m.address.contains(t)

@@ -12,7 +12,7 @@ from pathlib import Path
 HOME, READER = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(); SEED = int(sys.argv[3]) if len(sys.argv) > 3 else random.randrange(1 << 32); R = random.Random(SEED); sys.path.insert(0, str(HOME/'tests')); sys.argv = sys.argv[:1]
 import net, openid
 from net import ok, run, until
-from mail_service import NAME, Browser, Mail, build, database
+from mail_service import NAME, Browser, Jmap, Mail, build, database
 from mail_servers import HOST, Dovecot, Line, MadeUp, Rude, certificates
 import mail_service
 if socket.gethostbyname(HOST) != '127.0.0.1': sys.exit(f'{HOST} has to lead to this computer')
@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
     def start_reader(port=0): reader[0] = subprocess.Popen([READER, f'127.0.0.1:{port}'], stdout=subprocess.PIPE, text=True); return int(reader[0].stdout.readline().rsplit(':', 1)[1])
     reader_port = start_reader(); base = mail_service.settings(t, pg, p.issuer, trust_file=str(certs/'root.pem')); base |= {'reader': {'port': reader_port}, 'fetch': {'every': 300, 'inside': True, 'trust_file': str(own/'trusted.pem'), 'providers': {HOST: 'mx.kiln.example'}}}
     def settings(name, **more): s = json.loads(json.dumps(base)); s['fetch'].update(more); s['fetch'] = {k: v for k, v in s['fetch'].items() if v is not None}; (t/f'{name}.json').write_text(json.dumps(s)); return t/f'{name}.json'
-    S = settings('s'); r = run(program, 'upgrade', S); ok(r.stdout == b'2 steps done\n', 'the tables are made', r.stderr); m = Mail(program, S)
+    S = settings('s'); r = run(program, 'upgrade', S); ok(r.stdout == b'3 steps done\n', 'the tables are made', r.stderr); m = Mail(program, S)
     def sign_in(who): b = Browser(m.port); p.who = {'sub': f'id-of-{who}', 'name': who.title(), 'email': f'{who}@reed.example', 'email_verified': True, 'roles': ['mailUser']}; b.go(p.enter(b.go('/in?to=/').to)); return b
     a, b = sign_in('ada'), sign_in('bob'); logs = []; count = [0]
     def account(port, who=None, word='first word'): count[0] += 1; r = (who or a).go('/api/accounts', 'POST', {'address': f'box{count[0]}@kiln.example', 'host': HOST, 'port': port, 'login': 'ada@kiln.example', 'password': word}); assert r.status == 201, r.text; return r.j['id']
@@ -40,15 +40,16 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         if now: boss('update accounts set next_at = now(), holder = null, held_until = null')
         r = run(program, 'fetch', s, 'once', timeout=timeout); said = (r.stdout + r.stderr).decode(); logs.append(said); ok(r.returncode == 0, 'a look ends well', (r.returncode, said)); return said
     def state(i, who=None): return next(x for x in (who or a).go('/api/accounts').j if x['id'] == i)
-    def folders(i, who=None): return {f['name']: f for f in (who or a).go(f'/api/accounts/{i}/folders').j}
+    def folders(i, who=None):
+        """All folders of an account, under their whole names."""
+        l = Jmap(who or a).boxes(f'a{i}'); by = {f['id']: f for f in l}; whole = lambda f: (whole(by[f['parentId']]) + '/' if f['parentId'] else '') + ('INBOX' if f['role'] == 'inbox' else f['name']); return {whole(f): {'id': f['id'], 'role': f['role'] or '', 'messages': f['totalEmails'], 'unread': f['unreadEmails']} for f in l}
     def listed(i, folder, who=None):
-        out, before = [], None; f = folders(i, who)[folder]['id']
-        while page := (who or a).go(f'/api/folders/{f}/messages' + (f'?before={before}' if before else '')).j: out += page; before = page[-1]['id']
-        return out
+        """What an app sees of the messages in a folder, the newest first."""
+        m = Jmap(who or a); l = m.get(m.all_of(f'a{i}', {'inMailbox': folders(i, who)[folder]['id']}), f'a{i}', ['subject', 'from', 'preview', 'size', 'receivedAt', 'keywords', 'isWhole', 'trouble', 'code', 'trust', 'codeHeld']); bits = {'$seen': 1, '$answered': 2, '$flagged': 4, '$draft': 16}
+        return [{'id': x['id'], 'at': x['receivedAt'], 'size': x['size'], 'whole': x['isWhole'], 'trouble': x['trouble'], 'code': x['code'], 'flags': sum(bits.get(k, 0) for k in x['keywords']), 'labels': sorted(k for k in x['keywords'] if k not in bits),
+            'card': None if x['trouble'] else {'subject': x['subject'], 'from': [{'name': p['name'], 'address': p['email']} for p in x['from'] or []], 'preview': x['preview'], 'trust': x['trust'], 'code_held': x['codeHeld']}} for x in l]
     def subjects(i, folder): return sorted(x['card']['subject'] for x in listed(i, folder))
-    def original(x, who=None):
-        import http.client
-        w = who or a; c = http.client.HTTPConnection('127.0.0.1', w.port, timeout=30); c.request('GET', f'/api/messages/{x}/original', headers={'Host': 'mail.example', 'Cookie': '; '.join(f'{k}={v}' for k, v in w.jar.items())}); r = c.getresponse(); d = r.read(); c.close(); return (r.status, d, r.getheader('Content-Disposition'))
+    def original(x, who=None): r = Jmap(who or a).blob(x); return (r.status, r.d, r.getheader('Content-Disposition'))
     def once(i, what):
         """Everything is here once: as many messages as different ones at the server, each with its own bytes."""
         n = boss(f'select count(*), count(distinct mark), count(card), count(*) filter (where gone is null) from messages where account = {i}'); return n
@@ -77,7 +78,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
     # What other mail programs do there.
     d.add('INBOX', mail('real new'), '\\Seen \\Flagged Holiday', '24-Dec-2026 23:59:58 -0600'); d.flag(1, 'INBOX', '+FLAGS', '\\Seen \\Answered $Label1'); d.move(2, 'INBOX', names[0]); d.copy(3, 'INBOX', names[1]); d.remove(4, 'INBOX'); look(); box = {x['card']['subject']: x for x in listed(i, 'INBOX')}
     x = box['real new']; ok(x['flags'] == 5 and x['labels'] == ['Holiday'] and x['at'] == '2026-12-25T05:59:58Z', 'real: a new message, with its marks, its label and the time when it came', x); ok(box['real 0']['flags'] == 3 and box['real 0']['labels'] == ['$Label1'], 'real: marks that changed', box['real 0'])
-    ok('real 1' not in box and [x['id'] for x in listed(i, names[0]) if x['card']['subject'] == 'real 1'] == [old['real 1']], 'real: a moved message is in its new folder, and still the same one'); ok(box['real 2']['id'] == old['real 2'] and 'real 2' in subjects(i, names[1]), 'real: a copy is one message in two folders'); ok('real 3' not in box and once(i, '') == '46|46|46|45' and original(old['real 3'])[0] == 200, 'real: a removed message is out of sight, and kept for a while', once(i, ''))
+    ok('real 1' not in box and [x['id'] for x in listed(i, names[0]) if x['card']['subject'] == 'real 1'] == [old['real 1']], 'real: a moved message is in its new folder, and still the same one'); ok(box['real 2']['id'] == old['real 2'] and 'real 2' in subjects(i, names[1]), 'real: a copy is one message in two folders'); ok('real 3' not in box and once(i, '') == '46|46|46|45' and original(old['real 3'])[0] == 404, 'real: a removed message is out of sight, and kept for a while', once(i, ''))
     d.flag(1, 'INBOX', '-FLAGS', '\\Seen $Label1'); look(); x = next(x for x in listed(i, 'INBOX') if x['id'] == old['real 0']); ok(x['flags'] == 2 and x['labels'] == [], 'real: marks that were taken away', x)
     boss(f"update messages set gone = now() - interval '29 days' where gone is not null"); look(); ok(once(i, '') == '46|46|46|45', 'after 29 days it is still there'); boss(f"update messages set gone = now() - interval '31 days' where gone is not null"); look(); ok(once(i, '') == '45|45|45|45' and original(old['real 3'])[0] == 404, 'after 30 days it is removed here too', once(i, ''))
 
@@ -151,12 +152,12 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
     r = run(program, 'block', S, boss("select id from people where identity = 'id-of-bob'")); boss('update accounts set next_at = now(), holder = null, held_until = null where person = 2'); calls = g.calls; time.sleep(4); ok(g.calls == calls, 'nothing is fetched for somebody who is blocked'); run(program, 'allow', S, '2'); s.terminate(); s.wait(20); logs += said; b = sign_in('bob')
 
     # Nobody sees anything of somebody else: through the service, and then with the user of the service itself.
-    mine = listed(i, 'INBOX')[0]['id']; fi = folders(i)['INBOX']['id']; ok(b.go(f'/api/accounts/{i}/folders').j == [] and b.go(f'/api/folders/{fi}/messages').j == [] and original(mine, b)[0] == 404 and Browser(m.port).go(f'/api/messages/{mine}/original').status == 401, "Bob finds nothing of Ada's mail"); ok(all(a.go(x).status == 404 for x in ('/api/accounts/x/folders', '/api/folders/x/messages', f'/api/folders/{fi}/messages?before=x', '/api/messages/-1/original', '/api/messages/99999999999999999999/original')), 'and nobody finds what is not there')
+    mine = listed(i, 'INBOX')[0]['id']; ok(original(mine)[0] == 200 and original(mine, b)[0] == 404 and Browser(m.port).go(f'/api/blob/all/{mine}').status == 401, "Bob finds nothing of Ada's mail"); mine = mine[1:]
     def app(q, person=None): r = subprocess.run([pg.bins/'psql', '-h', '127.0.0.1', '-p', str(pg.port), '-U', 'mail_app', '-d', 'mail', '-qAtX', '-v', 'ON_ERROR_STOP=1', '-c', q], capture_output=True, text=True, env={**os.environ, 'PGPASSWORD': 'app-word', **({'PGOPTIONS': f'-c mail.person={person}'} if person is not None else {})}); return r.stdout.strip() if r.returncode == 0 else 'error: ' + r.stderr
-    three = ('folders', 'messages', 'places'); ok(all(app(f'select count(*) from {x}') == '0' for x in three), 'a question that names nobody finds no mail'); ok(all(app(f'select count(*) from {x}', 2) == boss(f'select count(*) from {x} where person = 2') != '0' and app(f'select count(*) from {x} where person = 1', 2) == '0' for x in three), 'one that forgets to ask whose it is finds only his own')
+    three = ('folders', 'messages', 'places', 'links', 'removed'); ok(all(app(f'select count(*) from {x}') == '0' for x in three), 'a question that names nobody finds no mail'); ok(all(app(f'select count(*) from {x}', 2) == boss(f'select count(*) from {x} where person = 2') and (x == 'removed' or boss(f'select count(*) from {x} where person = 2') != '0') and app(f'select count(*) from {x} where person = 1', 2) == '0' for x in three), 'one that forgets to ask whose it is finds only his own')
     for what, q in (('put a message into her account', f"insert into messages (person, account, mark, at, size, whole, raw) values (2, {i}, 'x', now(), 1, true, '')"), ('put one under her name', f"insert into messages (person, account, mark, at, size, whole, raw) values (1, {i}, 'x', now(), 1, true, '')"), ('put her message into his folder', f"insert into places (person, folder, uid, message, flags) select 2, id, 999, {mine}, 0 from folders limit 1"), ('make a folder in her account', f"insert into folders (person, account, role, validity) values (2, {i}, '', 1)"), ('change what somebody wrote', "update messages set raw = ''"), ('give a message to somebody else', 'update messages set person = 1'), ('change whose folder it is', 'update folders set person = 1')): got = app(q, 2); ok(got.startswith('error: ') and any(x in got for x in ('denied', 'policy', 'foreign key')), f'for Bob, the user of the service can not {what}', got)
     ok(app(f'delete from messages where id = {mine} returning id', 2) == '' and app(f'update messages set gone = now() where id = {mine} returning id', 2) == '' and boss(f'select gone is null from messages where id = {mine}') == 't', 'nor remove her mail')
-    boss('begin; create temp table x as select id, raw from messages where person = 1 order by id limit 2; update messages m set raw = (select raw from x where x.id <> m.id) where id in (select id from x); commit'); y = boss('select id from messages where person = 1 order by id limit 1'); ok(original(y)[0] == 500, 'messages that were swapped in the database do not open', original(y)[0])
+    boss('begin; create temp table x as select id, raw from messages where person = 1 order by id limit 2; update messages m set raw = (select raw from x where x.id <> m.id) where id in (select id from x); commit'); y = boss('select id from messages where person = 1 order by id limit 1'); ok(original(f'm{y}')[0] == 500, 'messages that were swapped in the database do not open', original(y)[0])
     whole = ''.join(boss(f'select t::text from {x} t') for x in ('people', 'accounts', *three)); words = ['news', 'of Bob', 'pottery', 'Maya', 'INBOX', 'Entw', 'Holiday', 'first word', 'Sent']; ok(not [x for x in words if x in whole or x.encode().hex() in whole], 'the database shows neither names, senders, subjects nor text', [x for x in words if x in whole or x.encode().hex() in whole])
     m.end(); logs += m.said; log = ''.join(logs); leaks = [x for x in ('kiln', 'pottery', 'Maya', 'news', 'INBOX', 'Entw', 'word', 'ada', 'Bob', '482913', 'id-of', 'only a parent') if x in log.replace('password', '')]; ok(not leaks and 'trouble: account ' in log, 'the log names accounts by number, and nothing else', (leaks, [x for x in log.split('\n') if any(y in x for y in leaks)][:5]))
     d.end(); p.down(); pg.stop(); reader[0].terminate()
