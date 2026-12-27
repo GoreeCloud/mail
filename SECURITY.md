@@ -55,11 +55,17 @@ Analytics are off until a person agrees. They never include message content, add
 
 ## Report a problem
 
-Use [private vulnerability reporting](https://github.com/GoreeCloud/mail/security/advisories/new). Please do not open a public issue for a security problem.
+Security problems in Mail go to **GoreeCloud Support**, like those of every GoreeCloud product. Please do not open a public issue.
+
+1. Open the [private form](https://github.com/GoreeCloud/support/security/advisories/new). Only GoreeCloud can read what you write there. You need a GitHub account.
+2. Write “Mail” and the version, or the commit that you use.
+3. Say what happens. Leave out passwords, keys and mail of other people. A made-up message that shows it helps most.
+
+Trouble with somebody else's own server goes to the person who runs it.
 
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T11:48:42+00:00 |
+| Last edited | 2026-12-27T14:25:16+00:00 |

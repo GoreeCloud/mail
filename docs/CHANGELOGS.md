@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**2026-12-27**
+
+- Security problems are reported to GoreeCloud Support, in private.
+
 **2026-12-26**
 
 - [Fetching mail](SERVICE.md#fetching-mail): every message arrives once, also after a broken line, a moved folder or a changed password. Messages are locked with the key of their person. Tested with a real mail server and made-up mail, not yet with a provider.

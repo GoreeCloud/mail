@@ -26,7 +26,7 @@ jobs:
         with:
           persist-credentials: false
           repository: GoreeCloud/codi
-          ref: 919caae40f948a1c0f038fe3717b5a485d301b6e
+          ref: ce2b840174ebc20eaa4cd8cd98ccb48df573161b
           path: codi
       - run: sudo apt-get update && sudo apt-get install -y clang lld
       - run: cargo build --release --locked
@@ -63,7 +63,7 @@ jobs:
         with:
           persist-credentials: false
           repository: GoreeCloud/codi
-          ref: 919caae40f948a1c0f038fe3717b5a485d301b6e
+          ref: ce2b840174ebc20eaa4cd8cd98ccb48df573161b
           path: codi
       - run: sudo apt-get update && sudo apt-get install -y clang postgresql dovecot-imapd && sudo systemctl disable --now dovecot
       - run: cargo build --release --locked
