@@ -56,7 +56,7 @@ Messages belong together if one names the other or both name the same one, and i
 
 ## Results, December 27, 2026
 
-`tests/jmap.py` asks the service like an app, with a real PostgreSQL and made-up mail: 129 checks, none failed.
+`tests/jmap.py` asks the service like an app, with a real PostgreSQL and made-up mail: 133 checks, none failed.
 
 | Test | Result |
 | --- | --- |
@@ -66,7 +66,11 @@ Messages belong together if one names the other or both name the same one, and i
 | Somebody else's messages, folders, conversations and files, through every question | Not found |
 | Signing out | News stop within seconds |
 
-The test found a fault: an “or” without any condition found everything instead of nothing. The same assistant wrote the service and the tests, so this is not an independent check.
+The test found a fault: an “or” without any condition found everything instead of nothing.
+
+Twelve faults were planted on purpose. Eleven were noticed, one of them only after a test was added. **The twelfth shows that the second look works:** the program no longer asked whose messages they were, and still nobody saw anything of somebody else, because the database stopped it. With both looks switched off, the messages of somebody else did not open, because each person has a key of their own.
+
+The same assistant wrote the service and the tests, so this is not an independent check.
 
 ## Limits
 
