@@ -2,7 +2,7 @@
 
 The apps talk to one service. It knows who is signed in, keeps the mail accounts of each person, fetches their mail, and gives it to [the apps](JMAP.md). Written in [Codi](https://github.com/GoreeCloud/codi).
 
-> **Development.** Signing in, keeping accounts, fetching mail and reading it from an app work. There is no web page yet, and it is not installed anywhere.
+> **Development.** Signing in, keeping accounts, fetching mail and reading it from [the web app](WEB.md) work. It is not installed anywhere.
 
 ## Who gets in
 
@@ -68,6 +68,7 @@ This needs PostgreSQL 15 or newer, OpenSSL 3, and a program in front that takes 
 | --- | --- |
 | `address`, `behind_proxy` | Listens on another address than `127.0.0.1`. `behind_proxy` says that a program in front does the encryption, and that only it can reach this one |
 | `database.port`, `database.plain`, `database.trust_file` | Another port, no encryption for a database on the same computer or a private network, or a certificate of your own |
+| `web` | The folder with the finished [web app](WEB.md#building-it). Without it, there is none |
 | `reader.host`, `reader.port` | Where the program that reads messages is. Without them, port 8081 on the same computer |
 | `fetch.every`, `fetch.at_once` | Seconds between two looks into all folders, 300 without it. How many accounts are looked at together, 50 without it |
 | `fetch.providers` | For each mail server, the name that it signs its results with, as in `{ "imap.example.com": "mx.example.com" }` |
@@ -91,7 +92,7 @@ The running service does not need the owner's password. Leave that file out wher
 | `GET /api/sessions`, `DELETE /api/sessions/ID` | Where somebody is signed in |
 | `GET /health` | `ok` if the database answers |
 
-Mail itself, with lists, conversations, search, codes and news, comes over JMAP: see [What the apps get](JMAP.md).
+Mail itself, with lists, conversations, search, codes and news, comes over JMAP: see [What the apps get](JMAP.md). The pages of the [web app](WEB.md) have addresses such as `/inbox`, and its files are under `/a/`.
 
 ## Results, December 26, 2026
 
@@ -132,6 +133,6 @@ Ten faults were planted on purpose, such as a folder that counts as done while a
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-27T22:44:19+00:00 |
+| Last edited | 2026-12-28T02:03:28+00:00 |

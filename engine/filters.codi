@@ -123,7 +123,7 @@ fn step(word: Text, quoted: Bool, now: Int) -> Step! {
     if name == "older_than" { return Step.Until(today - (try age(v)) * dates.DAY) }
     if name == "is" or name == "has" {
         if v == "read" { return Step.Flag(1, false) }
-        let bit = flag(if v == "attachments" { "attachment" } else if v == "codes" { "code" } else { v })
+        let bit = flag(if v == "attachments" or v == "file" or v == "files" { "attachment" } else if v == "codes" { "code" } else { v })
         if bit == 0 { fail "there is nothing called {name}:{v}" }
         return Step.Flag(bit, true)
     }

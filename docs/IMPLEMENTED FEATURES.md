@@ -1,6 +1,6 @@
 # Implemented features
 
-There is no app, build or release yet, and the service is not installed anywhere.
+There is a web app for reading, but no release yet, and nothing is installed anywhere.
 
 | Capability | State | Evidence |
 | --- | --- | --- |
@@ -10,8 +10,11 @@ There is no app, build or release yet, and the service is not installed anywhere
 | Signing in with GoreeCloud Identity | Development. Only with the role that the one who runs the server gives. Nobody can make an account | [The service](SERVICE.md), `tests/service.py`, `tests/service_identity.py` |
 | Keeping people apart | Development. Checked by the program and again by the database. A key for each person | [The service](SERVICE.md), `tests/service.py` |
 | Fetching mail over IMAP | Development. Every message once, also when lines break, folders move or passwords change. Changes nothing at the provider. Tested with Dovecot and made-up servers, not with a real provider | [The service](SERVICE.md#fetching-mail), `tests/fetch.py` |
-| Lists, search and news for the apps | Development. Over JMAP, for one account or all together, only for reading. Search goes through the whole text and takes the words of the filters. An app hears about news at once. No app uses it yet | [What the apps get](JMAP.md), `tests/jmap.py` |
+| Lists, search and news for the apps | Development. Over JMAP, for one account or all together, only for reading. Search goes through the whole text and takes the words of the filters. An app hears about news at once | [What the apps get](JMAP.md), `tests/jmap.py` |
 | Conversations | Development. A new subject starts a new one | The same |
+| Web app for reading | Development. The inbox of all accounts, conversations, folders, search, settings, light and dark, from a phone to a computer. Can be installed, and opens without a connection, but then shows no mail. Tried with Chromium and made-up mail only | [The web app](WEB.md), `tests/web.py` |
+| Codes to copy from the list | Development. One tap, and the message stays closed. Held back if the sender is not proven | The same |
+| Showing a hostile message safely | Development. A cleaner, a frame without programs and the rules of the page, each tested alone | The same |
 | Codes and sender proof for fetched mail | Development. A code is locked, offered only for a proven sender, and removed when it is over | [The service](SERVICE.md#fetching-mail), `tests/fetch.py` |
 | Reading a hostile message safely | Development. Each message is read in a locked process of its own, with fixed limits | [Reading a message](READER.md), `tests/reader.py` |
 
@@ -22,6 +25,6 @@ A feature is listed here only when a test drives it, with the version, platform 
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.10 |
+| Internal document revision | rev.11 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-27T22:44:19+00:00 |
+| Last edited | 2026-12-28T02:03:28+00:00 |

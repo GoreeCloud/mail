@@ -14,8 +14,10 @@
 - `main` is protected. Every change needs a pull request with all required checks passing.
 - Update the affected files in `docs/` in the same pull request.
 
-Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/engine.py`. After a change to lists or snoozing, `tests/organize.py`. After a change to the reader, `tests/reader.py`. After a change to the service, `tests/service.py FOLDER-OF-CODI`. After a change to fetching, `tests/fetch.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to what the apps get or to the tables, `tests/jmap.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to the engine, `codi lock` in `service/`. After any change to the engine, also `tests/engine.py --others FOLDER` and `tests/android.py`
+Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/engine.py`. After a change to lists or snoozing, `tests/organize.py`. After a change to the reader, `tests/reader.py`. After a change to the service, `tests/service.py FOLDER-OF-CODI`. After a change to fetching, `tests/fetch.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to what the apps get or to the tables, `tests/jmap.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to the web app or to how it is handed out, `npm run check` and `npm run build` in `web/`, then `tests/web.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to the engine, `codi lock` in `service/`. After any change to the engine, also `tests/engine.py --others FOLDER` and `tests/android.py`
 
+- The web app never puts HTML or styles into a page as text, and its page never allows `unsafe-inline`. A new element, attribute or style in `web/src/clean.ts` needs a line in `tests/web.py`.
+- The web app keeps no mail in the browser. A button is shown only when it works.
 - Every new table of the service has a rule of the database for its person, a place in `tables.check`, and a test that somebody else finds nothing in it.
 - Fetching never changes anything at a mail provider, and nothing that a mail server says enters a log.
 - The reader gets no new permission in `reader/src/lock.rs` without a test that shows why it is needed.
@@ -26,6 +28,6 @@ Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/en
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.9 |
+| Internal document revision | rev.10 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-27T22:44:19+00:00 |
+| Last edited | 2026-12-28T02:03:28+00:00 |

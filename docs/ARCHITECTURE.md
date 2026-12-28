@@ -1,6 +1,6 @@
 # Architecture
 
-> Mostly planned. The [service](SERVICE.md) and the [program that reads messages](READER.md) exist in their first parts.
+> Mostly planned. The [service](SERVICE.md), the [program that reads messages](READER.md) and the [web app](WEB.md) exist in their first parts.
 
 ## Two parts
 
@@ -26,7 +26,7 @@ The service exists in its first parts, see [The service](SERVICE.md) and [What t
 | Android | Kotlin, Jetpack Compose, Material 3 Expressive | GoreeCloud's Android standard |
 | Linux | Qt Quick 6.12.0, with Qt WebEngine for message bodies | Approved framework, and the first with a GoreeCloud window adapter |
 | Web and PWA | React, TypeScript, GoreeCloud UI | Approved framework, and the one planned for Contacts |
-| Offline storage | SQLite on Android and Linux, IndexedDB on the web | Recent mail, drafts and the outbox |
+| Offline storage | SQLite on Android and Linux, IndexedDB on the web | Recent mail, drafts and the outbox. The web app keeps no mail yet |
 
 **The main risk:** Codi has no mail libraries. IMAP and SMTP are text protocols that I can write in Codi. IMAP is written. MIME, the format of a message, is where hostile input arrives. If Codi blocks a phase, the gap goes into Codi's planned features, and another language covers it only until then.
 
@@ -91,6 +91,6 @@ The provider stays the authority for mail, and Mail's copy can be rebuilt. Setti
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.6 |
+| Internal document revision | rev.7 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-27T22:44:19+00:00 |
+| Last edited | 2026-12-28T02:03:28+00:00 |

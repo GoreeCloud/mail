@@ -8,7 +8,7 @@ A private, self-hosted email app for a household, on Linux, Android and the web.
 
 It is free and open source. There are no ads, trackers or paid features.
 
-> **Early development.** The [code engine](docs/CODE-ENGINE.md) exists and is tested on Linux, WebAssembly and Android. The [program that reads messages](docs/READER.md) exists too. The first part of the [service](docs/SERVICE.md) can sign people in, fetch their mail and [give it to an app](docs/JMAP.md). There is no app, build or release yet.
+> **Early development.** The [code engine](docs/CODE-ENGINE.md) exists and is tested on Linux, WebAssembly and Android. The [program that reads messages](docs/READER.md) exists too. The first part of the [service](docs/SERVICE.md) can sign people in, fetch their mail and [give it to an app](docs/JMAP.md). The first app is [the web app](docs/WEB.md), for reading only. There is no release yet.
 
 ## What will set it apart
 
@@ -40,6 +40,7 @@ The reasons are in [Architecture](docs/ARCHITECTURE.md).
 - [Competitive objectives](docs/COMPETITIVE-OBJECTIVES.md) and [objectives](docs/OBJECTIVES.md)
 - [Code engine](docs/CODE-ENGINE.md)
 - [Reading a message](docs/READER.md)
+- [The web app](docs/WEB.md)
 - [The service](docs/SERVICE.md) and [what the apps get](docs/JMAP.md)
 - [Filtering, sorting, grouping and snoozing](docs/ORGANIZING.md)
 - [Integrations](docs/INTEGRATIONS.md)
@@ -52,11 +53,11 @@ You will run Mail on your own server, with your own accounts and developer crede
 
 ## License
 
-[Apache-2.0](LICENSE) for the source and documents. The icon in `brand/` comes from [GoreeCloud/brand-assets](https://github.com/GoreeCloud/brand-assets/tree/main/products/mail) and has no separate artwork or trademark license.
+[Apache-2.0](LICENSE) for the source and documents. The fonts in `web/fonts` are Inter and JetBrains Mono, under the SIL Open Font License. The icon in `brand/` comes from [GoreeCloud/brand-assets](https://github.com/GoreeCloud/brand-assets/tree/main/products/mail) and has no separate artwork or trademark license.
 
 | Document control | Value |
 | --- | --- |
 | Status | Early development |
-| Internal document revision | rev.9 |
+| Internal document revision | rev.10 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-27T22:44:19+00:00 |
+| Last edited | 2026-12-28T02:03:28+00:00 |
