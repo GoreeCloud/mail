@@ -1,0 +1,51 @@
+// The web app: a folder of finished files that `web/build.mjs` made. SPDX-License-Identifier: Apache-2.0
+//
+// They are read once, at the start, so nobody can ask for a file outside of that folder, and a half-finished update shows nothing new
+// until the service starts again.
+use std.files
+use std.http
+
+pub struct Web { files: Map[Text, File], rules: Text }
+struct File { kind: Text, data: Text, forever: Bool }
+
+const MOST = 5000000
+fn kind(name: Text) -> Text = match name.split(".").last().otherwise("") {
+    "html" => "text/html; charset=utf-8"
+    "js" => "text/javascript; charset=utf-8"
+    "css" => "text/css; charset=utf-8"
+    "webmanifest" => "application/manifest+json"
+    "svg" => "image/svg+xml"
+    "png" => "image/png"
+    "woff2" => "font/woff2"
+    "txt" => "text/plain; charset=utf-8"
+    _ => ""
+}
+// `issuer` is where somebody signs out, so forms may lead there.
+pub fn open(folder: Text, issuer: Text) -> Web! uses fs.read {
+    var all: Map[Text, File] = Map.new()
+    for name in ["index.html", "sw.js", "manifest.webmanifest"] { all.set("/" + name, File { kind: kind(name), data: (try files.read("{folder}/{name}", MOST)).data, forever: false }) }
+    // Their names change with what is in them, except for the icons.
+    for name in try files.list(folder + "/a") {
+        if kind(name) == "" { fail "`{folder}/a/{name}` is no file of the web app" }
+        all.set("/a/" + name, File { kind: kind(name), data: (try files.read("{folder}/a/{name}", MOST)).data, forever: name.contains("-") and (name.ends_with(".js") or name.ends_with(".css") or name.ends_with(".woff2")) })
+    }
+    let parts = issuer.split("/")
+    let there = if parts.len > 2 { " {parts[0]}//{parts[2]}" } else { "" }
+    // Only the app's own program runs, nothing is fetched from anywhere else, and no other page can show this one.
+    return Web { files: all, rules: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'{there}; base-uri 'none'; frame-ancestors 'none'" }
+}
+// Every address of the app is the same page. What nobody knows stays unknown, so that a wrong link does not look like a page.
+const PAGES = "inbox codes starred drafts sent archive junk trash folder folders search settings"
+pub fn Web.answer(w: Web, path: Text) -> Option[http.Response] {
+    let page = path == "/" or path.split("/").len <= 4 and PAGES.split(" ").contains(path.split("/")[1])
+    let f = match w.files.get(if page { "/index.html" } else { path }) { Some(f) => f, None => { return Option.None } }
+    if path == "/index.html" { return Option.None }
+    return Option.Some(http.reply(200, f.kind, f.data)
+            .with_header("Cache-Control", if f.forever { "public, max-age=31536000, immutable" } else { "no-cache" })
+            .with_header("Content-Security-Policy", w.rules)
+            .with_header("X-Content-Type-Options", "nosniff")
+            .with_header("Referrer-Policy", "no-referrer")
+            .with_header("Cross-Origin-Opener-Policy", "same-origin")
+            .with_header("Cross-Origin-Resource-Policy", "same-origin")
+            .with_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), clipboard-write=(self)"))
+}

@@ -24,8 +24,9 @@ use mailbox
 use people
 use settings
 use tables
+use web
 
-struct Parts { db: postgres.Database, main: sealing.Key, id: openid.Service, s: sessions.Sessions, home: Text, mail: jmap.Site, waiting: tasks.Shared[Map[Int, Int]] }
+struct Parts { db: postgres.Database, main: sealing.Key, id: openid.Service, s: sessions.Sessions, home: Text, mail: jmap.Site, web: Option[web.Web], waiting: tasks.Shared[Map[Int, Int]] }
 
 fn say(what: Text, status: Int) -> http.Response = http.json(json.Json.Object([json.field("error", json.Json.Text(what))])).with_status(status)
 fn done() -> http.Response = http.json(json.Json.Object([json.field("ok", json.Json.Bool(true))]))
@@ -41,23 +42,36 @@ fn call(x: Parts) -> fn(http.Call) -> ! uses net.connect, clock, random, io = fn
 }
 fn answer(x: Parts) -> fn(http.Request) -> http.Response! uses net.connect, clock, random, io = fn(r) -> http.Response! {
     if r.path == "/health" { let up = try x.db.first("select 1 as up"); return http.plain("ok\n") }
-    if r.path == "/in" and r.method == "GET" { return x.id.start(r, r.param("to").otherwise("/")) }
+    if r.path == "/in" and r.method == "GET" {
+        return x.id.start(r, r.param("to").otherwise("/")) catch why {
+            if not x.web.is_some() or not tasks.wanted() { fail why }
+            print("trouble: {why}")
+            return sorry(x, "no-answer", "", 502)
+        }
+    }
     if r.path == "/signed-in" and r.method == "GET" {
-        return private(try x.id.finish(r, fn(p) = come_in(x, r, p), fn(why) = http.plain(why + "\n").with_status(400)))
+        return private(x.id.finish(r, fn(p) = come_in(x, r, p), fn(why) = sorry(x, "stopped", why, 400)) catch why {
+            if not x.web.is_some() or not tasks.wanted() { fail why }
+            print("trouble: {why}")
+            return sorry(x, "no-answer", "", 502)
+        })
     }
     if r.path == "/out" and r.method == "POST" { return x.s.end(r, try x.id.leave(x.home + "/")) }
     if r.path == "/ended" { return x.id.ended(r, fn(who) = people.ended(x.db, who)) }
     if r.path == "/.well-known/jmap" { return http.redirect("/api/jmap").with_header("Cache-Control", "no-store") }
     if r.path.starts_with("/api/") { return private(try api(x, r)) }
+    match x.web { Some(w) => { if r.method == "GET" or r.method == "HEAD" { match w.answer(r.path) { Some(a) => { return a }, None => {} } } }, None => {} }
     return http.not_found()
 }
+// A sign-in that did not work. The web app says it in a page of its own, and without it there are only the words.
+fn sorry(x: Parts, why: Text, words: Text, status: Int) -> http.Response = if x.web.is_some() { private(http.redirect("/?why=" + why)) } else { http.plain(words + "\n").with_status(status) }
 
 fn come_in(x: Parts, r: http.Request, p: openid.Person) -> http.Response! uses clock, random, io {
     let id = match try people.welcome(x.db, x.main, p) {
         Some(id) => id
         None => {
             print("refused: somebody without access")
-            return http.plain("You have no access to Mail on this server. Only the person who runs it can give it to you.\n").with_status(403)
+            return sorry(x, "no-access", "You have no access to Mail on this server. Only the person who runs it can give it to you.", 403)
         }
     }
     print("signed in: person {id}")
@@ -151,7 +165,8 @@ fn serve(s: settings.Settings) -> ! uses io, net, clock, random, fs.read {
     // The program in front takes care of the encryption. Only that program may reach this one.
     how.place.plain = try s.yes("behind_proxy")
     how.place.at_once = 200
-    how.names = [home.slice(8, home.len)]
+    // The name alone, because it may be reached at another port than usual.
+    how.names = [home.slice(8, home.len).split(":")[0]]
     // Identity ends a sign-in at once. These two are for the case that its message does not come.
     var rules = sessions.rules()
     rules.idle = 12 * time.HOUR
@@ -160,10 +175,11 @@ fn serve(s: settings.Settings) -> ! uses io, net, clock, random, fs.read {
         try tables.check(db)
         let kept = try sessions.with(rules, people.store(db))
         let mail = jmap.Site { db: db, home: home, reader: try s.reader("") }
+        let page = match try s.maybe("web") { Some(folder) => Option.Some(try web.open(folder, try s.text("identity.issuer"))), None => Option.None }
         let none: Map[Int, Int] = Map.new()
         try openid.open(try s.identity(), fn(id) = tasks.share(none, fn(waiting) = net.listen(how.place, fn(l) -> ! {
             print("ready on port {l.port}")
-            try http.serve_calls_at(l, how, call(Parts { db: db, main: main_key, id: id, s: kept, home: home, mail: mail, waiting: waiting }), fn(why) { print("trouble: {why}") })
+            try http.serve_calls_at(l, how, call(Parts { db: db, main: main_key, id: id, s: kept, home: home, mail: mail, web: page, waiting: waiting }), fn(why) { print("trouble: {why}") })
         })))
     })
 }

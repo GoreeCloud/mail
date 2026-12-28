@@ -15,7 +15,7 @@ The same words work in search, in the bar above a list and in a saved filter. An
 | `word`, `"two words"` | Text in the sender, subject, preview or labels. Accents and capitals don't matter: `cafe` finds `Café` |
 | `from:` `to:` `subject:` `account:` | Text in that place |
 | `label:` or `in:` | A label or folder, with everything inside it |
-| `is:` or `has:` | `unread`, `read`, `starred`, `pinned`, `attachment`, `code`, `answered`, `muted`, `newsletter`, `important`, `snoozed`, `invitation`, `held` |
+| `is:` or `has:` | `unread`, `read`, `starred`, `pinned`, `attachment` or `file`, `code`, `answered`, `muted`, `newsletter`, `important`, `snoozed`, `invitation`, `held` |
 | `larger:5M` `smaller:200K` | A size |
 | `after:2026-12-01` `before:2026-12-24` | A date |
 | `newer_than:7d` `older_than:1y` | An age, in `d`, `w`, `m` or `y` |
