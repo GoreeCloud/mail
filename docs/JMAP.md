@@ -48,7 +48,7 @@ Measured on December 27, 2026, with 5,000 made-up messages and two processor cor
 | A word that is nowhere, so every message is opened | 187 ms |
 | A sentence with a name and `is:unread` | 329 ms |
 
-These times need a change of Codi ([pull request 60](https://github.com/GoreeCloud/codi/pull/60)). A mailbox that is ten times as large takes about ten times as long for the last three.
+A mailbox that is ten times as large takes about ten times as long for the last three.
 
 ## Conversations
 
@@ -84,6 +84,6 @@ The same assistant wrote the service and the tests, so this is not an independen
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-28T02:03:28+00:00 |
+| Last edited | 2026-12-28T02:24:08+00:00 |
