@@ -2,7 +2,7 @@
 
 The apps for Linux, Android and the web read mail from the [service](SERVICE.md) over JMAP, an open standard ([RFC 8620](https://www.rfc-editor.org/rfc/rfc8620), [RFC 8621](https://www.rfc-editor.org/rfc/rfc8621)). One request can hold a whole page: the list, its conversations and their folders.
 
-> **Development.** Reading works. Nothing can be changed over it yet, and no app uses it.
+> **Development.** Reading works. Nothing can be changed over it yet. The [web app](WEB.md) uses it.
 
 ## What works
 
@@ -75,15 +75,15 @@ The same assistant wrote the service and the tests, so this is not an independen
 ## Limits
 
 - **Only reading.** Marking as read, moving, labels, filters and sending come in phase 3. Every question that would change something is refused.
-- Not tried with any app or library for JMAP that others have made. `bodyStructure`, `queryChanges` and most forms of `header:` are missing, and an app that asks for them is told so.
+- Used by Mail’s own [web app](WEB.md), but not tried with any app or library for JMAP that others have made. `bodyStructure`, `queryChanges` and most forms of `header:` are missing, and an app that asks for them is told so.
 - A message that came while the reading program was away gets a new name when it is read, because its conversation is only known then.
 - 20 windows of one person hear about news at the same time.
 - For `sentence`, one difference to UTC counts for all times, also across a change of the clocks.
-- HTML comes as it was sent. It is not safe to show before the app has cleaned it.
+- HTML comes as it was sent. It is not safe to show before the app has cleaned it, as the [web app](WEB.md#how-a-message-is-shown) does.
 
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-27T22:44:19+00:00 |
+| Last edited | 2026-12-28T02:03:28+00:00 |

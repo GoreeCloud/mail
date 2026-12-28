@@ -4,6 +4,9 @@
 
 **2026-12-27**
 
+- [The web app](WEB.md), after the approved drawings: signing in, all accounts in one inbox, codes to copy from the list, conversations, folders, search and settings, on a computer, a tablet and a phone. Only for reading. Hostile messages were tested against three walls. Not installed anywhere.
+- Search: `has:file` finds the same as `has:attachment`.
+- The service can be reached at another port than usual.
 - [What the apps get](JMAP.md): lists, conversations, search, codes and news over JMAP, from one account or all together. Only for reading so far. Tested next to a second version in Python, not yet with an app.
 - Messages that are marked as deleted at the provider are out of sight, even if the provider has not cleared them away yet.
 - Security problems are reported to GoreeCloud Support, in private.
@@ -39,6 +42,6 @@
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.11 |
+| Internal document revision | rev.12 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T11:48:42+00:00 |
+| Last edited | 2026-12-28T02:03:28+00:00 |

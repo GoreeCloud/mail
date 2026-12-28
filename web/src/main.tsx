@@ -26,7 +26,7 @@ if ('serviceWorker' in navigator) {
   let had = !!navigator.serviceWorker.controller, going = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !going) { going = true; location.reload(); } had = true; });
   navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((r) => {
-    const look = (w: ServiceWorker | null) => { if (w && r.active) { const f = () => { if (w.state === 'installed') ready?.(() => w.postMessage('go')); }; f(); w.addEventListener('statechange', f); } };
+    const look = (w: ServiceWorker | null) => { if (w && r.active) { const f = () => { if (w.state === 'installed') ready?.(() => { had = true; w.postMessage('go'); }); }; f(); w.addEventListener('statechange', f); } };
     look(r.waiting);
     r.addEventListener('updatefound', () => look(r.installing));
     setInterval(() => { if (!document.hidden) void r.update().catch(() => {}); }, 3600000);

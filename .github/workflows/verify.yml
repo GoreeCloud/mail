@@ -75,6 +75,15 @@ jobs:
       - run: echo '127.0.0.1 imap.kiln.example' | sudo tee -a /etc/hosts && python3 tests/fetch.py codi reader/target/release/mail-reader
       # What the apps get, next to a second version that is written in Python.
       - run: python3 tests/jmap.py codi reader/target/release/mail-reader
+        env:
+          MAIL_SERVICE: ${{ runner.temp }}/mail-service
+      # The web app, in a real browser.
+      - run: npm ci --ignore-scripts && npm audit --audit-level=high && npm run check && npm run build
+        working-directory: web
+      - run: python3 -m venv "$RUNNER_TEMP/browser" && "$RUNNER_TEMP/browser/bin/pip" install --quiet playwright==1.63.0 && "$RUNNER_TEMP/browser/bin/playwright" install --with-deps chromium
+      - run: '"$RUNNER_TEMP/browser/bin/python" tests/web.py codi reader/target/release/mail-reader'
+        env:
+          MAIL_SERVICE: ${{ runner.temp }}/mail-service
       - run: docker pull --quiet "$IMAGE" && python3 tests/service_identity.py codi "$IMAGE"
         env:
           IMAGE: quay.io/keycloak/keycloak@sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17

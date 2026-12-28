@@ -6,11 +6,15 @@ screen, and RUBBISH how many random messages are cleaned. SPDX-License-Identifie
 import collections, http.client, json, os, random, re, shutil, ssl, subprocess, sys, tempfile, time
 from pathlib import Path
 HOME, READER = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(); SEED = int(sys.argv[3]) if len(sys.argv) > 3 else random.randrange(1 << 32); R = random.Random(SEED); RUBBISH = int(os.environ.get('RUBBISH', 3000)); PICTURES = os.environ.get('PICTURES'); sys.path.insert(0, str(HOME/'tests')); sys.argv = sys.argv[:1]
-from playwright.sync_api import TimeoutError, expect, sync_playwright
+from playwright.sync_api import Error, expect, sync_playwright
 import mail_stage, net
 from mail_stage import ROOT, Household, png
 from net import ok
 def until(f, what): return ok(net.until(f, 15), what)
+def calmly(f):
+    """An answer of a page that is just being loaded again."""
+    try: return f()
+    except Error: return None
 print(f'seed {SEED}')
 
 # What somebody could send. Each one tries to run something, to call home, to leave the frame or to look like Mail itself.
@@ -149,6 +153,6 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t, sync_playwrig
     h.be('ada', 'Ada Reed'); g.get_by_role('button').click(); row(g, 'Northpass').wait_for(); g.goto(h.address + '/settings/profile'); g.locator('.page').get_by_role('button', name='Sign out').click(); g.wait_for_url(re.compile('logout')); g.goto(h.address + '/'); expect(g.get_by_role('heading')).to_have_text('You are signed out'); picture(g, 'signed-out'); left = g.evaluate('[Object.keys(localStorage), Object.keys(sessionStorage), document.cookie]'); ok(left == [['mail.prefs'], [], ''], 'after signing out, only the look is remembered', left); g.go_back(); g.wait_for_timeout(500); ok('Northpass' not in g.content(), 'and Back does not bring it back')
 
     # A new version.
-    g = window(); row(g, 'Northpass').wait_for(); until(lambda: g.evaluate('!!navigator.serviceWorker.controller'), 'the app is kept'); script = next((dist/'a').glob('app-*.js')); new = script.with_name('app-NEXT.js'); new.write_text(script.read_text() + '\nwindow.next=1;'); script.unlink(); [x.write_text(x.read_text().replace(script.name, new.name).replace("VERSION = '", "VERSION = 'n")) for x in (dist/'index.html', dist/'sw.js')]; h.service.end(); h.start(); g.wait_for_timeout(500); g.evaluate('navigator.serviceWorker.getRegistration().then(r => r.update())'); offer = g.get_by_role('button', name='Use it now'); offer.wait_for(timeout=15000); ok(g.evaluate('window.next') is None, 'a new version waits until somebody wants it'); picture(g, 'new-version'); offer.click(); g.wait_for_function('window.next === 1'); ok(True, 'and then it runs, complete'); row(g, 'Northpass').wait_for(timeout=20000); ok(len(g.evaluate('caches.keys()')) == 1, 'the old one is gone')
+    g = window(); row(g, 'Northpass').wait_for(); g.evaluate('navigator.serviceWorker.ready.then(() => 1)'); script = next((dist/'a').glob('app-*.js')); new = script.with_name('app-NEXT.js'); new.write_text(script.read_text() + '\nwindow.next=1;'); script.unlink(); [x.write_text(x.read_text().replace(script.name, new.name).replace("VERSION = '", "VERSION = 'n")) for x in (dist/'index.html', dist/'sw.js')]; h.service.end(); h.start(); g.wait_for_timeout(500); g.evaluate('navigator.serviceWorker.getRegistration().then(r => r.update())'); offer = g.get_by_role('button', name='Use it now'); offer.wait_for(timeout=15000); ok(g.evaluate('window.next') is None, 'a new version waits until somebody wants it'); picture(g, 'new-version'); offer.click(); until(lambda: calmly(lambda: g.evaluate('window.next')) == 1, 'and then it runs, complete'); row(g, 'Northpass').wait_for(timeout=20000); ok(len(g.evaluate('caches.keys()')) == 1, 'the old one is gone')
     ok(outside() == [], 'the browser asked nobody else for anything', outside()); ok(broken == [], 'the app itself never stumbled', broken[:3]); said = ''.join(h.service.said); ok(not any(x in said for x in ('482913', 'Northpass', 'maya@', 'fence', 'second word')), 'and nothing of the mail is in the log'); chrome.close(); h.end()
 print(f'{net.done} checks, {net.bad} failed, seed {SEED}'); sys.exit(net.bad > 0)

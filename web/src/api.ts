@@ -2,7 +2,7 @@
 
 export interface Person { name: string | null; email: string }
 export interface Me { name: string; email: string | null }
-export interface Account { id: number; name: string; address: string; host: string; trouble: string | null; fetched: string | null }
+export interface Account { id: number; name: string; address: string; host: string; login: string; trouble: string | null; fetched: string | null }
 export interface Session { id: string; here: boolean; since: string; seen: string }
 export interface Box { id: string; name: string; parentId: string | null; kind: Kind | null; unreadThreads: number; totalThreads: number; account: string }
 export type Kind = 'inbox' | 'drafts' | 'sent' | 'archive' | 'junk' | 'trash' | 'all' | 'flagged';

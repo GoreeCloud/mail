@@ -8,8 +8,8 @@ import type { Part } from './api';
 import { clean } from './clean';
 
 const PICTURE = /^image\/(png|jpe?g|gif|webp|bmp|avif)$/i;
-const BASE = `html,body{margin:0;padding:0;background:transparent}html{overflow:hidden}body{font:16.5px/1.6 Inter,system-ui,sans-serif;color:#131A33;overflow-wrap:anywhere;width:100%}img{max-width:100%;height:auto}a{color:#2340D9}pre{white-space:pre-wrap}table{max-width:none}blockquote{margin:0 0 0 2px;padding-left:14px;border-left:3px solid #DCE1EF}p:first-child{margin-top:0}p:last-child{margin-bottom:0}body:not(.open) [data-quoted]{display:none!important}`;
-const DARK = 'body{color:#EEF1FF}a{color:#9DB0FF}blockquote{border-color:#2A3260}';
+const BASE = `html,body{margin:0;padding:0;background:transparent}html{overflow:hidden}body{font:16.5px/1.6 Inter,system-ui,sans-serif;color:#131A33;overflow-wrap:anywhere;width:100%}img{max-width:100%;height:auto}a[href]{color:#2340D9}pre{white-space:pre-wrap}table{max-width:none}blockquote{margin:0 0 0 2px;padding-left:14px;border-left:3px solid #DCE1EF}p:first-child{margin-top:0}p:last-child{margin-bottom:0}body:not(.open) [data-quoted]{display:none!important}`;
+const DARK = 'body{color:#EEF1FF}a[href]{color:#9DB0FF}blockquote{border-color:#2A3260}';
 
 export function Html({ html, files, links, dark, zoom, title, said }: { html: string; files: Part[]; links: boolean; dark: boolean; zoom: number; title: string; said: (pictures: number, cut: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null), [open, setOpen] = useState(false), frame = useRef<HTMLIFrameElement | null>(null);

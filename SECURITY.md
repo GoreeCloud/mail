@@ -1,6 +1,6 @@
 # Security and privacy
 
-> Mostly planned. Rules 4 and 5 are in the [service](docs/SERVICE.md) and tested, also for fetched mail and for every question of [the apps](docs/JMAP.md), and so are the limits for [reading a message](docs/READER.md).
+> Mostly planned. Rules 4 and 5 are in the [service](docs/SERVICE.md) and tested, also for fetched mail and for every question of [the apps](docs/JMAP.md), and so are the limits for [reading a message](docs/READER.md). The web app has rule 1 and blocks all pictures from the web, see [How a message is shown](docs/WEB.md#how-a-message-is-shown).
 
 **Main threats:** hostile messages, stolen provider tokens, one person reaching another's mail, phishing codes, and a stolen device.
 
@@ -11,7 +11,7 @@ Written December 25, 2026, before the service is built. It is checked again at t
 | Threat | What stops it | Phase |
 | --- | --- | --- |
 | A message built to exhaust the server | Messages are read in a separate program without network or keys, with fixed limits. If it stops, only that message is marked, and the original is kept | 2 |
-| A message that runs code | The cleaner and the sandbox, each tested with the other one off | 2 |
+| A message that runs code | The cleaner, the sandbox and the rules of the page. The cleaner is tested alone, and the other two without it. Done for the web app | 2 |
 | A message that hides something | One parser for all checks. More than one sender line counts as “not proven”. A message that was not fully read says so | 2 |
 | A forged sender | Only the result of my own provider counts. Codes and logos are held back for senders that are not proven | 1, 2 |
 | One person reaching another's mail | Every request is checked for its person, and the database checks again | 2 |
@@ -27,7 +27,7 @@ Written December 25, 2026, before the service is built. It is checked again at t
 
 ## Rules
 
-1. **Message bodies** pass a strict allowlist cleaner, then open in a sandbox on a separate origin with scripts, forms and network access off. SVG inside messages is removed. Android and Linux use an isolated web view with scripts off.
+1. **Message bodies** pass a strict allowlist cleaner, then open in a sandbox with scripts, forms and network access off. The rules of the page forbid the same once more. In the web app, the sandbox has the address of the app, because the app measures how tall a letter is. SVG inside messages is removed. Android and Linux use an isolated web view with scripts off.
 2. **Remote pictures** are blocked. When allowed, the service fetches them without cookies or the reader's address, and refuses private network addresses.
 3. **Links** show their real destination. Look-alike domains are pointed out.
 4. **Tokens and passwords** are encrypted with a separate key for each person, never sent back to an app, and can be removed at once.
@@ -66,6 +66,6 @@ Trouble with somebody else's own server goes to the person who runs it.
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.6 |
+| Internal document revision | rev.7 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-27T22:44:19+00:00 |
+| Last edited | 2026-12-28T02:03:28+00:00 |

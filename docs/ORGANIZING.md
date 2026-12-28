@@ -2,7 +2,7 @@
 
 Part of the shared engine, so every app gives the same list and the same times. It is written in [Codi](https://github.com/GoreeCloud/codi), beside the [code engine](CODE-ENGINE.md). It reads and changes no mail by itself: an app or the service hands it messages and carries out the result.
 
-> **Development.** No app uses it yet. The screens are [drawn](https://claude.ai/artifact/D2r6mCBFNRCG3zaA9CvE2x) and wait for approval.
+> **Development.** Search in the [web app](WEB.md) uses it. Filters, sorting, grouping and snoozing are in no app yet.
 
 ## One language for searching and filtering
 
@@ -54,6 +54,6 @@ It works on my own clock. The app or service adds the time zone and its summer t
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T00:24:39+00:00 |
+| Last edited | 2026-12-28T02:03:28+00:00 |
