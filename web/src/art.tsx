@@ -39,5 +39,5 @@ function One({ x, y, w, sign }: { x: number; y: number; w: number; sign: Sign })
   const [color, shape] = SIGNS[sign];
   return <><Card x={x} y={y} w={w} /><circle cx={x + 48} cy={y + 47} r="24" fill={color} /><g transform={`translate(${x + 48} ${y + 47})`} fill="none" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">{shape}</g><rect x={x + 88} y={y + 29} width="92" height="13" rx="6.5" fill="#B9C4EA" /><rect x={x + 88} y={y + 52} width="136" height="13" rx="6.5" fill="#DCE2F5" /></>;
 }
-export const Step = ({ sign }: { sign: Sign }) => <svg className="art" viewBox="0 0 340 420" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><Rows w={340} h={420} from={-13} /><One x={44} y={163} w={252} sign={sign} /></svg>;
+export const Step = ({ sign }: { sign: Sign }) => <svg className="art" viewBox="0 0 560 520" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><Rows w={560} h={520} from={-52} /><One x={154} y={212} w={252} sign={sign} /></svg>;
 export const Strip = ({ sign }: { sign: Sign }) => <div className="strip"><svg className="art" viewBox="0 0 480 230" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><Rows w={480} h={230} from={-20} /><One x={112} y={68} w={256} sign={sign} /></svg></div>;
