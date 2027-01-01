@@ -9,7 +9,8 @@ use std.sql
 use std.time
 use tables
 
-pub struct Person { pub id: Int, pub name: Text, pub email: Option[Text], pub key: sealing.Key }
+// `guide` is how far somebody is with the setup and the tips, as in `tables-4.sql`.
+pub struct Person { pub id: Int, pub name: Text, pub email: Option[Text], pub key: sealing.Key, pub guide: Int }
 // The role at GoreeCloud Identity that lets somebody in. The person who runs the server gives it. Identity sends the roles that
 // somebody has in this one app, as a list named `roles`.
 const ROLE = "mailUser"
@@ -56,15 +57,19 @@ pub fn welcome(db: postgres.Database, main: sealing.Key, p: openid.Person) -> Op
 // The person of a request, if somebody is signed in and still welcome.
 pub fn of(db: postgres.Database, main: sealing.Key, s: sessions.Sessions, r: http.Request) -> Option[Person]! uses clock {
     let id = match try s.of(r) { Some(x) => try x.who.parse_int(), None => { return Option.None } }
-    let row = try tables.for_person(db, id, fn(t) = t.first("select identity, name, email, key from people where id = {id} and not blocked"))
+    let row = try tables.for_person(db, id, fn(t) = t.first("select identity, name, email, key, guide from people where id = {id} and not blocked"))
     return match row {
-        Some(p) => Option.Some(Person { id: id, name: try p.text("name"), email: try p.maybe_text("email"), key: try main.open_key(try p.bytes("key"), about(try p.text("identity"))) })
+        Some(p) => Option.Some(Person { id: id, name: try p.text("name"), email: try p.maybe_text("email"), key: try main.open_key(try p.bytes("key"), about(try p.text("identity"))), guide: try p.int("guide") })
         None => Option.None
     }
 }
+pub fn set_guide(db: postgres.Database, me: Person, step: Int) -> ! {
+    let d = try tables.for_person(db, me.id, fn(t) = t.run("update people set guide = {step} where id = {me.id}"))
+    if d.changed != 1 { fail "the step was not kept" }
+}
 // For work that goes on while nobody is signed in, such as fetching mail.
-pub fn by_id(db: postgres.Database, main: sealing.Key, id: Int) -> Option[Person]! = match try tables.for_person(db, id, fn(t) = t.first("select identity, name, email, key from people where id = {id} and not blocked")) {
-    Some(p) => Option.Some(Person { id: id, name: try p.text("name"), email: try p.maybe_text("email"), key: try main.open_key(try p.bytes("key"), about(try p.text("identity"))) })
+pub fn by_id(db: postgres.Database, main: sealing.Key, id: Int) -> Option[Person]! = match try tables.for_person(db, id, fn(t) = t.first("select identity, name, email, key, guide from people where id = {id} and not blocked")) {
+    Some(p) => Option.Some(Person { id: id, name: try p.text("name"), email: try p.maybe_text("email"), key: try main.open_key(try p.bytes("key"), about(try p.text("identity"))), guide: try p.int("guide") })
     None => Option.None
 }
 // Identity says that somebody has signed out there, or was signed out.

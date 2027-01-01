@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**2027-01-01**
+
+- [Setup and tips](WEB.md#the-first-start), after the approved drawings: adding a mail account, choosing the look beside a live view of the inbox, and tips that point at the real thing. Nothing has to be answered, and both can be seen again from the settings.
+- The service [finds the mail server](SERVICE.md#adding-an-account) of an address without asking anybody outside, tries the password before it keeps anything, and can leave out mail that is older than somebody wants.
+- Each account has a color, which marks its messages in the list of all accounts.
+- In the very compact list, the time no longer touches the box with a code.
+- **After this update, run `mail-service upgrade` once.** The service does not start with the older tables.
+
 **2026-12-27**
 
 - [The web app](WEB.md), after the approved drawings: signing in, all accounts in one inbox, codes to copy from the list, conversations, folders, search and settings, on a computer, a tablet and a phone. Only for reading. Hostile messages were tested against three walls. Not installed anywhere.
@@ -42,6 +50,6 @@
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.12 |
+| Internal document revision | rev.13 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-28T02:03:28+00:00 |
+| Last edited | 2027-01-01T22:44:22+00:00 |

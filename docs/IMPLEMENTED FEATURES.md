@@ -13,6 +13,7 @@ There is a web app for reading, but no release yet, and nothing is installed any
 | Lists, search and news for the apps | Development. Over JMAP, for one account or all together, only for reading. Search goes through the whole text and takes the words of the filters. An app hears about news at once | [What the apps get](JMAP.md), `tests/jmap.py` |
 | Conversations | Development. A new subject starts a new one | The same |
 | Web app for reading | Development. The inbox of all accounts, conversations, folders, search, settings, light and dark, from a phone to a computer. Can be installed, and opens without a connection, but then shows no mail. Tried with Chromium and made-up mail only | [The web app](WEB.md), `tests/web.py` |
+| Setup and tips | Development. Adding an account whose server Mail finds by itself, a color and a start date for it, the look beside a live view, and tips at the real buttons. Goes on where somebody stopped. Not for Gmail and Outlook.com yet, and not tried with a real provider or a screen reader | [The first start](WEB.md#the-first-start), `tests/web.py`, `tests/service.py`, `tests/fetch.py` |
 | Codes to copy from the list | Development. One tap, and the message stays closed. Held back if the sender is not proven | The same |
 | Showing a hostile message safely | Development. A cleaner, a frame without programs and the rules of the page, each tested alone | The same |
 | Codes and sender proof for fetched mail | Development. A code is locked, offered only for a proven sender, and removed when it is over | [The service](SERVICE.md#fetching-mail), `tests/fetch.py` |
@@ -25,6 +26,6 @@ A feature is listed here only when a test drives it, with the version, platform 
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.11 |
+| Internal document revision | rev.12 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-28T02:03:28+00:00 |
+| Last edited | 2027-01-01T22:44:22+00:00 |

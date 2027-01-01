@@ -11,7 +11,7 @@ export function useNow(every: number): number {
   return now;
 }
 export function Face({ who, trust, size }: { who?: Person | null; trust?: Mail['trust']; size: number }) {
-  if (trust === 'failed' || trust === 'unproven') return <span className="face" style={{ width: size, height: size }} aria-hidden="true"><svg width={size} height={size} viewBox="0 0 48 48"><rect width="48" height="48" fill="#6A7394" /><path d="M24 11.500l10 3.800v7.200c0 6.500-4.300 10.500-10 12.500-5.700-2-10-6-10-12.500v-7.200zM24 18v7M24 29.500v.2" fill="none" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>;
+  if (trust === 'failed' || trust === 'unproven') return <span className="face shield" style={{ width: size, height: size }} aria-hidden="true"><svg width={size} height={size} viewBox="0 0 48 48"><rect width="48" height="48" fill="#6A7394" /><path d="M24 11.500l10 3.800v7.200c0 6.500-4.300 10.500-10 12.500-5.700-2-10-6-10-12.500v-7.200zM24 18v7M24 29.500v.2" fill="none" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>;
   return <span className="face" style={{ width: size, height: size, background: color(who), fontSize: size * 0.42 }} aria-hidden="true">{letter(who)}</span>;
 }
 

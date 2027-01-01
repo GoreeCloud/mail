@@ -9,9 +9,9 @@ export interface List { ids: string[]; total: number; ready: boolean; more: bool
 export interface Talk { ids: string[]; mails: Map<string, Whole>; trouble: string }
 interface State {
   phase: 'starting' | 'door' | 'in'; why: string; me: Me | null; accounts: Account[]; boxes: Box[]; away: boolean; account: string;
-  mails: Map<string, Mail>; counts: Map<string, number>; lists: Map<string, List>; talks: Map<string, Talk>; marks: Map<string, { subject: string | null; preview: string | null }>; codes: number; newer: boolean;
+  mails: Map<string, Mail>; counts: Map<string, number>; lists: Map<string, List>; talks: Map<string, Talk>; marks: Map<string, { subject: string | null; preview: string | null }>; codes: number; newer: boolean; tips: boolean;
 }
-const empty: State = { phase: 'starting', why: '', me: null, accounts: [], boxes: [], away: false, account: 'all', mails: new Map(), counts: new Map(), lists: new Map(), talks: new Map(), marks: new Map(), codes: 0, newer: false };
+const empty: State = { phase: 'starting', why: '', me: null, accounts: [], boxes: [], away: false, account: 'all', mails: new Map(), counts: new Map(), lists: new Map(), talks: new Map(), marks: new Map(), codes: 0, newer: false, tips: false };
 let s: State = empty;
 const told = new Set<() => void>();
 function set(next: Partial<State>): void { s = { ...s, ...next }; for (const f of told) f(); }
@@ -57,13 +57,19 @@ export async function start(): Promise<void> {
     const [me, accounts] = await Promise.all([api.me(), api.accounts()]);
     set({ me, accounts });
     await boxes();
-    set({ phase: 'in', away: false });
+    set({ phase: 'in', away: false, tips: me.guide === 2 });
     listen();
   } catch (e) {
     if (e instanceof api.SignedOut) set({ phase: 'door', why: why || (out && 'out') });
     else if (e instanceof api.Away) { set({ phase: 'starting', away: true }); again(); }
     else set({ phase: 'door', why: 'broken' });
   } finally { begun = false; }
+}
+// How far somebody is with the setup and the tips. If it can't be kept, they see a step once more the next time, and nothing else.
+export async function reach(step: number): Promise<void> {
+  if (!s.me || s.me.guide >= step) return;
+  set({ me: { ...s.me, guide: step }, ...(step === 2 ? { tips: true } : {}) });
+  try { await api.guide(step); } catch (e) { failed(e); }
 }
 let waiting: ReturnType<typeof setTimeout> | undefined, tries = 0;
 function again(): void {

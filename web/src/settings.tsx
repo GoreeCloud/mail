@@ -6,7 +6,7 @@ import { toast } from './bits';
 import { signOut } from './door';
 import { Icon } from './icons';
 import { change, usePrefs, type Prefs } from './prefs';
-import { fresh, useStore } from './store';
+import { fresh, say, useStore } from './store';
 import { long, some } from './words';
 
 declare const VERSION: string;
@@ -49,14 +49,14 @@ function Devices() {
 }
 export const KEYS: [string, string][] = [['J, K', 'Next, previous message'], ['Enter', 'Open'], ['U', 'Back to the list'], ['C', 'Copy the code'], ['/', 'Search'], ['G I', 'Inbox'], ['G C', 'Codes'], ['G S', 'Settings']];
 
-export function Page({ section, account }: { section: Section; account?: number }) {
+export function Page({ section, account, go }: { section: Section; account?: number; go: (path: string) => void }) {
   const s = useStore();
   if (section === 'Profile') return <><Row n={s.me?.name || 'No name'} h="Name" /><Row n={s.me?.email ?? 'No address'} h="Email address at GoreeCloud Identity" /><Row n="Sign out" h="Mail and codes leave this browser"><button className="pick" onClick={signOut}>Sign out</button></Row><p className="soft foot">The same profile shows in every app. It is changed at GoreeCloud Identity.</p></>;
-  if (section === 'Accounts') return <>{s.accounts.map((a) => <Account key={a.id} a={a} start={a.id === account} />)}{s.accounts.length === 0 && <p className="soft">There is no mail account yet.</p>}<p className="soft foot">{some(s.accounts.length, 'account')}. Mail only looks. Nothing at your provider is changed, not even what counts as read.</p></>;
+  if (section === 'Accounts') return <>{s.accounts.map((a) => <Account key={a.id} a={a} start={a.id === account} />)}{s.accounts.length === 0 && <p className="soft">There is no mail account yet.</p>}<Row n="Add an account"><button className="pick" aria-label="Add an account: Add" onClick={() => go('/add')}>Add</button></Row><p className="soft foot">{some(s.accounts.length, 'account')}. Mail only looks. Nothing at your provider is changed, not even what counts as read.</p></>;
   if (section === 'Look') return <><Pick n="Theme" k="theme" of={[['auto', 'Same as the system'], ['light', 'Light'], ['dark', 'Dark']]} /><Pick n="Space between messages" k="space" of={[['comfortable', 'Comfortable'], ['compact', 'Compact'], ['tight', 'Very compact']]} /><Pick n="Text size" k="text" of={[['small', 'Small'], ['normal', 'Normal'], ['large', 'Large'], ['larger', 'Very large']]} /><Switch n="Frosted glass" h="See-through panels" k="glass" /></>;
   if (section === 'Lists and keys') return <><Switch n="Show conversations" h="Put a message and its replies together" k="threads" /><Switch n="Keyboard shortcuts" k="keys" /><dl className="keys">{KEYS.map(([k, t]) => <div key={k}><dt>{t}</dt><dd>{k}</dd></div>)}</dl></>;
   if (section === 'Codes') return <><Switch n="Show codes in the list" h="Copy them without opening the message" k="codes" /><Row n="Codes from unproven senders" h="You can still open the message"><span className="pick still">Held back</span></Row></>;
   if (section === 'Privacy and safety') return <><Row n="Pictures from the web" h="They can show that you opened a message"><span className="pick still">Blocked</span></Row><Row n="Usage statistics" h="Mail has none"><span className="pick still">Never</span></Row><h3>Signed-in devices</h3><Devices /></>;
-  if (section === 'Support') return <><Out n="Report a problem" h="Public, and needs an account at GitHub. Never write anything from your mail there" to="https://github.com/GoreeCloud/mail/issues/new" t="Write" /><Out n="Report a security problem" h="Goes privately to GoreeCloud Support. Needs an account at GitHub" to="https://github.com/GoreeCloud/support/security/advisories/new" t="Write" /><Out n="Help" h="What works, and what does not yet" to="https://github.com/GoreeCloud/mail/tree/main/docs" t="Open" /><Out n="What is new" to="https://github.com/GoreeCloud/mail/blob/main/docs/CHANGELOGS.md" t="Open" /></>;
+  if (section === 'Support') return <><Out n="Report a problem" h="Public, and needs an account at GitHub. Never write anything from your mail there" to="https://github.com/GoreeCloud/mail/issues/new" t="Write" /><Out n="Report a security problem" h="Goes privately to GoreeCloud Support. Needs an account at GitHub" to="https://github.com/GoreeCloud/support/security/advisories/new" t="Write" /><Out n="Help" h="What works, and what does not yet" to="https://github.com/GoreeCloud/mail/tree/main/docs" t="Open" /><Row n="Show the tips again"><button className="pick" aria-label="Show the tips again: Show" onClick={() => { say({ tips: true }); go('/inbox'); }}>Show</button></Row><Row n="Go through setup again" h="Your mail and settings stay as they are"><button className="pick" aria-label="Go through setup again: Start" onClick={() => go('/setup')}>Start</button></Row><Out n="What is new" to="https://github.com/GoreeCloud/mail/blob/main/docs/CHANGELOGS.md" t="Open" /></>;
   return <><Row n="Version" h="In development"><span className="pick still">{VERSION}</span></Row><Out n="License" h="Apache 2.0" to="https://github.com/GoreeCloud/mail/blob/main/LICENSE" t="Read" /><Out n="Source code" to="https://github.com/GoreeCloud/mail" t="Open" /></>;
 }

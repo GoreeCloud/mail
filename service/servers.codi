@@ -1,0 +1,60 @@
+// Finds the mail server of an address, and tries a password there before it is kept. SPDX-License-Identifier: Apache-2.0
+//
+// Nobody outside is asked about an address. Only the mail servers that its own name suggests are called, and each has to prove who it is.
+use std.json
+use std.net
+use std.tasks
+use fetch
+use imap
+
+// `named` holds the servers that the person who runs this one wrote down, as in `imap.example.com` or `imap.example.com:1993`.
+pub struct How { pub trust: Option[Text], pub inside: Bool, pub named: Map[Text, Text] }
+pub struct Place { pub host: Text, pub port: Int }
+
+// These let nobody in with a password, only over pages of their own.
+const GOOGLE = "gmail.com googlemail.com"
+const MICROSOFT = "outlook.com hotmail.com live.com msn.com"
+// Providers whose server has another name than their addresses.
+fn known(domain: Text) -> Text = match domain {
+    "icloud.com" => "imap.mail.me.com"
+    "me.com" => "imap.mail.me.com"
+    "mac.com" => "imap.mail.me.com"
+    "yahoo.com" => "imap.mail.yahoo.com"
+    "ymail.com" => "imap.mail.yahoo.com"
+    "fastmail.fm" => "imap.fastmail.com"
+    _ => ""
+}
+const PATIENCE = 8000
+
+// `domain` is checked already, and in small letters.
+pub fn find(how: How, domain: Text) -> json.Json! uses net.connect, clock {
+    if GOOGLE.split(" ").contains(domain) { return kind("google", []) }
+    if MICROSOFT.split(" ").contains(domain) { return kind("microsoft", []) }
+    let names = match how.named.get(domain) {
+        Some(n) => [n]
+        None => if known(domain) != "" { [known(domain)] } else { ["imap." + domain, "mail." + domain, domain] }
+    }
+    var places: List[Place] = []
+    for n in names { places.push(try place(n)) }
+    let there = try tasks.map_at_most(3, places, fn(p) -> Bool! {
+        return tasks.within(PATIENCE, fn() = imap.greets(server(how, p))) catch why { false }
+    })
+    for i in 0..places.len { if there[i] { return kind("password", [json.field("host", json.Json.Text(places[i].host)), json.field("port", json.Json.Number(places[i].port))]) } }
+    return kind("unknown", [])
+}
+fn kind(what: Text, more: List[json.Field]) -> json.Json {
+    var out = [json.field("kind", json.Json.Text(what))]
+    for f in more { out.push(f) }
+    return json.Json.Object(out)
+}
+pub fn place(name: Text) -> Place! {
+    let parts = name.split(":")
+    return Place { host: parts[0], port: if parts.len == 2 { try parts[1].parse_int() } else { 993 } }
+}
+fn server(how: How, p: Place) -> imap.Server = imap.Server { host: p.host, port: p.port, trust: how.trust, inside: how.inside }
+
+// Signs in once and leaves again. Gives "" if that worked, or what is wrong in one of the words of `fetch.kind`.
+pub fn lets_in(how: How, p: Place, login: Text, password: Secret[Text]) -> Text uses net.connect, clock, secrets {
+    let well = tasks.within(4 * PATIENCE, fn() = imap.open(server(how, p), login, password, fn(s) -> Bool! { return true })) catch why { return fetch.kind(why) }
+    return ""
+}

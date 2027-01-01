@@ -1,8 +1,11 @@
 // Talks to the service: who is signed in, the accounts, and mail over JMAP (RFC 8620, RFC 8621). SPDX-License-Identifier: Apache-2.0
 
 export interface Person { name: string | null; email: string }
-export interface Me { name: string; email: string | null }
-export interface Account { id: number; name: string; address: string; host: string; login: string; trouble: string | null; fetched: string | null }
+// `guide` is how far somebody is: 0 new, 1 past the first account, 2 past the setup, 3 past the tips too.
+export interface Me { name: string; email: string | null; guide: number }
+export interface Account { id: number; name: string; address: string; host: string; login: string; trouble: string | null; fetched: string | null; color: number; total: number | null; here: number | null }
+export type Found = { kind: 'google' | 'microsoft' | 'unknown' } | { kind: 'password'; host: string; port: number }
+export interface New { address: string; host: string; port: number; login: string; password: string; name: string; color: number; days: number }
 export interface Session { id: string; here: boolean; since: string; seen: string }
 export interface Box { id: string; name: string; parentId: string | null; kind: Kind | null; unreadThreads: number; totalThreads: number; account: string }
 export type Kind = 'inbox' | 'drafts' | 'sent' | 'archive' | 'junk' | 'trash' | 'all' | 'flagged';
@@ -38,6 +41,10 @@ async function read<T>(path: string, method = 'GET', body?: unknown): Promise<T>
 }
 export const me = () => read<Me>('/api/me');
 export const accounts = () => read<Account[]>('/api/accounts');
+export const servers = (address: string) => read<Found>('/api/servers', 'POST', { address });
+// The service signs in once before it keeps anything.
+export const addAccount = (a: New) => read<Account>('/api/accounts', 'POST', { ...a, try: true });
+export const guide = (step: number) => read('/api/guide', 'POST', { step });
 export const newPassword = (id: number, password: string) => read(`/api/accounts/${id}/password`, 'POST', { password });
 export const removeAccount = (id: number) => read(`/api/accounts/${id}`, 'DELETE');
 export const sessions = () => read<Session[]>('/api/sessions');
