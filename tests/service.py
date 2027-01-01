@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Tests the Mail service with a real PostgreSQL and with a made-up GoreeCloud Identity: who gets in, who does not, and that nobody
 reaches anything of somebody else. Usage: tests/service.py FOLDER-OF-CODI [SEED]. All people are made up. It needs PostgreSQL's
-programs, Go and OpenSSL. The sign-in service and the database helper come from Codi's own tests. SPDX-License-Identifier: Apache-2.0"""
-import concurrent.futures, http.client, json, os, random, re, shutil, ssl, subprocess, sys, tempfile, time, urllib.parse
+programs, Go and OpenSSL, and `imap.kiln.example` has to lead to this computer, as for tests/fetch.py. The sign-in service and the database helper come from Codi's own tests. SPDX-License-Identifier: Apache-2.0"""
+import concurrent.futures, http.client, json, os, random, re, shutil, socket, ssl, subprocess, sys, tempfile, time, urllib.parse
 from pathlib import Path
 HOME = Path(sys.argv[1]).resolve(); SEED = int(sys.argv[2]) if len(sys.argv) > 2 else random.randrange(1 << 32); R = random.Random(SEED); sys.path.insert(0, str(HOME/'tests')); sys.argv = sys.argv[:1]
 import net, openid, postgres
 from net import ok, run, until
 from mail_service import NAME, Browser, Mail, build, database
 import mail_service
+if socket.gethostbyname('imap.kiln.example') != '127.0.0.1': sys.exit('imap.kiln.example has to lead to this computer')
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
     t = Path(t); os.chmod(t, 0o755); certs = t/'certs'; certs.mkdir(); r = subprocess.run(['go', 'build', '-o', str(t/'peer'), '.'], cwd=HOME/'tests/net/peer', capture_output=True, text=True, env={**os.environ, 'GOFLAGS': '-mod=mod', 'GOTOOLCHAIN': 'local'}); ok(r.returncode == 0, 'the certificates are made', r.stderr); run(t/'peer', 'certs', certs)
