@@ -41,7 +41,9 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t, sync_playwrig
         return g
     def picture(g, name):
         if PICTURES: Path(PICTURES).mkdir(exist_ok=True); g.wait_for_timeout(300); g.screenshot(path=f'{PICTURES}/{name}.png')
-    row = lambda g, text: g.locator('.row', has_text=text).first
+    def row(g, text):
+        """One line of the list. A browser draws lines only when they can be seen, and until it has drawn one, its text counts as empty."""
+        g.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))'); return g.locator('.row', has_text=text).first
     path = lambda g: g.evaluate('location.pathname + location.search + location.hash')
     outside = lambda: sorted({u for u in asked if not u.startswith((h.address, 'data:', 'blob:', 'about:', h.identity.issuer))})
     def fits(g): return g.evaluate('document.scrollingElement.scrollWidth <= innerWidth && [...document.querySelectorAll("button,a,input,select")].every(e => { const r = e.getBoundingClientRect(); return !r.width || e.closest(".narrow,.skip,.hide") || r.left >= -1 && r.right <= innerWidth + 1 })')
