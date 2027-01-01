@@ -33,6 +33,12 @@ export function Tips({ phone }: { phone: boolean }) {
   const s = useStore(), [tips, setTips] = useState<Tip[]>([]), [n, set] = useState(0), [at, setAt] = useState<Spot | null>(null), box = useRef<HTMLDivElement>(null), touch = matchMedia('(pointer: coarse)').matches;
   const t = tips[n], over = tips.length > 0 && n >= tips.length, end = () => set(tips.length);
   useEffect(() => { const w = setTimeout(() => setTips(choose(phone)), 300); return () => clearTimeout(w); }, [phone]);
+  // Mail may still be arriving. What shows up meanwhile gets its tip, too, and what somebody has seen stays as it was.
+  useEffect(() => setTips((was) => {
+    if (n >= was.length) return was;
+    const seen = was.slice(0, n + 1), more = choose(phone).filter((x) => !seen.includes(x) && (phone || !x.startsWith('code')));
+    return seen.length + more.length === was.length ? was : [...seen, ...more];
+  }), [s.lists, n, phone]);
   // Whoever has seen the end is not shown them again by themselves, also on another device.
   useEffect(() => { if (!over) return; void reach(3); return () => say({ tips: false }); }, [over]);
   useEffect(() => { if (t) there(t)?.scrollIntoView({ block: t === 'code' || t === 'shield' ? 'center' : 'nearest' }); }, [t]);

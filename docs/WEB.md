@@ -24,7 +24,7 @@ Signing in is the first of three steps. Somebody new then adds an account and ch
 | --- | --- |
 | 2. Add an account | Mail [finds the server](SERVICE.md#adding-an-account) and tries the password before anything is kept. A name, a color, and how far back: 30 days, a year or everything. Then a bar shows how much has arrived, and “Stop” takes it all back |
 | 3. Make it yours | Space, light or dark, and keys, with a made-up inbox beside it that changes at once |
-| Tips | Up to three. Each points at the real thing, and only at what is there. Whoever copies the code moves on by that alone. Escape skips them |
+| Tips | Up to three. Each points at the real thing, and only at what is there, also when it arrives meanwhile. Whoever copies the code moves on by that alone. Escape skips them |
 
 “Not now” is there from the start. Settings, Support shows the setup and the tips again. Settings, Accounts adds another account.
 
@@ -67,7 +67,7 @@ It asks nobody but the service for anything. Its fonts are part of it.
 
 ## Results, January 1, 2027
 
-`tests/web.py` uses the app in a real browser, with the real service, a real PostgreSQL and made-up mail: 140 checks, none failed.
+`tests/web.py` uses the app in a real browser, with the real service, a real PostgreSQL and made-up mail: 145 checks, none failed.
 
 | Test | Result |
 | --- | --- |
