@@ -68,8 +68,10 @@ export async function start(): Promise<void> {
 // How far somebody is with the setup and the tips. If it can't be kept, they see a step once more the next time, and nothing else.
 export async function reach(step: number): Promise<void> {
   if (!s.me || s.me.guide >= step) return;
-  set({ me: { ...s.me, guide: step }, ...(step === 2 ? { tips: true } : {}) });
+  set({ me: { ...s.me, guide: step } });
   try { await api.guide(step); } catch (e) { failed(e); }
+  // The tips point at real mail, so the list has to be up to date first.
+  if (step === 2) { await fresh(); if (s.me?.guide === 2) set({ tips: true }); }
 }
 let waiting: ReturnType<typeof setTimeout> | undefined, tries = 0;
 function again(): void {
@@ -143,11 +145,14 @@ function talk(thread: string, t: Talk): void {
 }
 
 // Something is new. What is on the screen is asked for again, and the rest when somebody looks at it.
-let shown: Place | null = null, reading = '', at = '', going = false, once = false;
+let shown: Place | null = null, reading = '', at = '', run: Promise<void> | undefined, once = false;
 export function show(p: Place | null, thread: string): void { shown = p; reading = thread; }
-async function fresh(): Promise<void> {
-  if (going) { once = true; return; }
-  going = true;
+// Whoever asks while it is going on waits for one more round, so what they see afterwards is right.
+function fresh(): Promise<void> {
+  if (run) { once = true; return run; }
+  return run = round().finally(() => { run = undefined; });
+}
+async function round(): Promise<void> {
   try {
     do {
       once = false;
@@ -168,7 +173,7 @@ async function fresh(): Promise<void> {
       if (reading) await open(reading);
       if (!news && Date.now() > quiet) listen();
     } while (once);
-  } catch (e) { failed(e); } finally { going = false; }
+  } catch (e) { failed(e); }
 }
 // The service tells only so many windows at the same time. The others ask by themselves, once a minute.
 let news: EventSource | undefined, quiet = 0;
