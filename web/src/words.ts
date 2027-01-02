@@ -34,6 +34,9 @@ export function color(p?: Person | null): string {
   return COLORS[((h ^ (h >>> 15)) >>> 0) % COLORS.length]!;
 }
 
+// The colors that somebody can give an account. The service keeps their number.
+export const PAINTS = [['Blue', '#2F55F0'], ['Pink', '#A83264'], ['Green', '#1C7A5C'], ['Orange', '#A34E12'], ['Violet', '#7A3E9D']] as const;
+
 // Easier to read in two halves. What gets copied never has the gap.
 export function halves(code: string): string {
   return /^[A-Za-z0-9]{6,8}$/.test(code) ? `${code.slice(0, code.length >> 1)} ${code.slice(code.length >> 1)}` : code;

@@ -69,10 +69,11 @@ jobs:
       - run: cargo build --release --locked
         working-directory: codi
       - run: codi/target/release/codi format --check service/*.codi && cd service && ../codi/target/release/codi lock --check
-      - run: python3 tests/service.py codi
-      # Fetching mail, from a real mail server and from made-up ones. The name leads to this computer only here.
+      # The name of a made-up mail server leads to this computer only here.
+      - run: echo '127.0.0.1 imap.kiln.example' | sudo tee -a /etc/hosts && python3 tests/service.py codi
+      # Fetching mail, from a real mail server and from made-up ones.
       - run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1 && cargo build --release --locked --manifest-path reader/Cargo.toml
-      - run: echo '127.0.0.1 imap.kiln.example' | sudo tee -a /etc/hosts && python3 tests/fetch.py codi reader/target/release/mail-reader
+      - run: python3 tests/fetch.py codi reader/target/release/mail-reader
       # What the apps get, next to a second version that is written in Python.
       - run: python3 tests/jmap.py codi reader/target/release/mail-reader
         env:

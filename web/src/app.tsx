@@ -8,7 +8,9 @@ import { Bar, Messages } from './list';
 import { usePrefs } from './prefs';
 import { Reader } from './reader';
 import { Page, SECTIONS, slug, type Section } from './settings';
+import { AddAccount, Setup } from './setup';
 import { mine, nameOf, ofKind, say, show, useStore, type Place } from './store';
+import { Tips } from './tips';
 import { called, some } from './words';
 
 const KINDS = ['inbox', 'codes', 'starred', 'drafts', 'sent', 'archive', 'junk', 'trash'] as const;
@@ -16,11 +18,12 @@ type Kind = (typeof KINDS)[number];
 const NAMES: Record<Kind, string> = { inbox: 'Inbox', codes: 'Codes', starred: 'Starred', drafts: 'Drafts', sent: 'Sent', archive: 'Archive', junk: 'Spam', trash: 'Trash' };
 
 // Where somebody is stands in the address, so that Back works. What somebody searches for does not, because addresses are remembered.
-interface Where { place: Place | null; page: 'mail' | 'search' | 'folders' | 'settings'; section?: Section; thread?: string }
+interface Where { place: Place | null; page: 'mail' | 'search' | 'folders' | 'settings' | 'setup' | 'add'; section?: Section; thread?: string }
 interface Kept { words?: string; account?: number; from?: boolean }
 function where(path: string, kept: Kept): Where {
   const [a = '', b, c] = path.split('/').filter(Boolean), is = (x?: string) => (x && /^[tu]\d{1,18}$/.test(x) ? x : undefined);
   if (a === 'settings') return { place: null, page: 'settings', section: SECTIONS.find((s) => slug(s) === b) };
+  if (a === 'setup' || a === 'add') return { place: null, page: a };
   if (a === 'folders') return { place: null, page: 'folders' };
   if (a === 'search') return { place: kept.words ? { words: kept.words } : null, page: 'search', thread: is(b) };
   if (a === 'folder' && b && /^f\d{1,18}$/.test(b)) return { place: { folder: b }, page: 'mail', thread: is(c) };
@@ -83,11 +86,13 @@ function Narrow({ words, find }: { words: string; find: (w: string) => void }) {
 }
 
 export function App({ update }: { update: (() => void) | null }) {
-  const s = useStore(), p = usePrefs(), [w, kept, go] = useWhere(), phone = useMedia('(max-width: 759px)'), wide = useMedia('(min-width: 1160px)'), night = useMedia('(prefers-color-scheme: dark)'), dark = p.theme === 'dark' || p.theme === 'auto' && night;
+  const s = useStore(), p = usePrefs(), [w, kept, go] = useWhere(), [added, setAdded] = useState(0), phone = useMedia('(max-width: 759px)'), wide = useMedia('(min-width: 1160px)'), night = useMedia('(prefers-color-scheme: dark)'), dark = p.theme === 'dark' || p.theme === 'auto' && night;
   const key = w.place ? nameOf(w.place) : '', list = s.lists.get(key), root = base(w);
   useEffect(() => { show(w.place, w.thread ?? ''); });
-  useEffect(() => { const n = w.page === 'settings' ? 'Settings' : w.page === 'search' ? 'Search' : w.page === 'folders' ? 'Folders' : title; document.title = s.phase === 'in' ? `${n} · Mail` : 'GoreeCloud Mail'; });
+  useEffect(() => { const n = w.page === 'settings' ? 'Settings' : w.page === 'search' ? 'Search' : w.page === 'folders' ? 'Folders' : w.page === 'add' ? 'Add an account' : w.page === 'setup' || s.me && s.me.guide < 2 ? 'Setup' : title; document.title = s.phase === 'in' ? `${n} · Mail` : 'GoreeCloud Mail'; });
   useEffect(() => { if (s.phase === 'in' && location.search) history.replaceState(history.state, '', location.pathname); }, [s.phase]);
+  // Whoever is new starts with the setup, wherever they wanted to go.
+  const first = s.phase === 'in' && s.me!.guide < 2, starting = first || w.page === 'setup' || w.page === 'add';
   const find = (words: string) => (words ? go('/search', { words }, w.page === 'search') : go('/search', {}, w.page === 'search'));
   const openMail = (m: Mail) => go(`${root}/${m.threadId}`, { ...kept, from: true }, !phone && !!w.thread);
   const back = () => go(root, kept, true);
@@ -97,7 +102,7 @@ export function App({ update }: { update: (() => void) | null }) {
   // The keys of the approved settings. They rest while somebody writes.
   const prefix = useRef(0);
   useEffect(() => {
-    if (!p.keys || s.phase !== 'in') return;
+    if (!p.keys || s.phase !== 'in' || starting) return;
     const f = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input,select,textarea,[role=menu]')) { if (e.key === 'Escape' && t.closest('#q')) t.blur(); return; }
@@ -122,6 +127,10 @@ export function App({ update }: { update: (() => void) | null }) {
 
   if (s.phase === 'door') return <Door why={s.why} />;
   if (s.phase === 'starting') return <Waiting away={s.away} />;
+  const bare = (children: ReactNode) => <div className="app white"><a className="skip" href="#main">Skip to the choices</a>{children}<Toast />{newer}</div>;
+  const newer = update && <div className="toast new"><div>A new version of Mail is ready.<button onClick={update}>Use it now</button></div></div>;
+  if (first || w.page === 'setup') return bare(<Setup key={first ? 'first' : 'again'} again={!first} end={() => go('/inbox', {}, true)} />);
+  if (w.page === 'add') return bare(<AddAccount added={added} setAdded={setAdded} next={() => { setAdded(0); go('/inbox', {}, true); }} back={() => { setAdded(0); go('/settings/accounts', {}, true); }} />);
   const { main, folders } = places(mine(), s.codes), link = (i: Item, children: ReactNode, cls = '') => <a key={i.key} className={cls} href={i.path} aria-current={w.page === 'mail' && root === i.path ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(i.path); }}>{children}</a>;
   const inPage = (path: string, f: () => void) => ({ href: path, onClick: (e: React.MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); f(); } });
   const me = <><Face who={{ name: s.me!.name, email: s.me!.email ?? '' }} size={40} /><span className="one">{called({ name: s.me!.name, email: s.me!.email ?? '' })}<br /><span className="dim">{some(s.accounts.length, 'account')}</span></span></>;
@@ -139,13 +148,13 @@ export function App({ update }: { update: (() => void) | null }) {
   const bottom = phone && !w.thread && w.page !== 'settings' && w.page !== 'search' && (
     <nav className="bottom" aria-label="Main">{([['/inbox', 'inbox', 'Inbox'], ['/codes', 'codes', 'Codes'], ['/folders', 'folder', 'Folders']] as const).map(([path, icon, n]) => <a key={path} aria-current={(path === '/folders' ? w.page === 'folders' || w.page === 'mail' && root !== '/inbox' && root !== '/codes' : root === path) ? 'page' : undefined} {...inPage(path, () => go(path))}><Icon name={icon} size={22} width={1.9} />{n}</a>)}</nav>
   );
-  const shell = (children: ReactNode, cls = '') => <div className={`app ${cls}`} data-space={p.space} data-glass={p.glass || undefined}><a className="skip" href="#main">Skip to the messages</a>{side}{children}{bottom}<Toast />{update && <div className="toast new"><div>A new version of Mail is ready.<button onClick={update}>Use it now</button></div></div>}</div>;
+  const shell = (children: ReactNode, cls = '') => <div className={`app ${cls}`} data-space={p.space} data-glass={p.glass || undefined}><a className="skip" href="#main">Skip to the messages</a>{side}{children}{bottom}<Toast />{newer}{s.tips && w.page === 'mail' && root === '/inbox' && !w.thread && list?.ready && (list.ids.length > 0 || s.accounts.every((a) => a.fetched)) && <Tips key={phone ? 'phone' : 'wide'} phone={phone} />}</div>;
 
   if (w.page === 'settings') {
     const now = w.section ?? (phone ? undefined : 'Profile');
     return shell(<main id="main" className="settings" tabIndex={-1}>
       {(!phone || !now) && <div className="sections"><header>{phone && <button className="round" aria-label="Back" onClick={() => go('/inbox')}><Icon name="back" size={22} /></button>}<h1>Settings</h1></header><nav aria-label="Settings">{SECTIONS.map((x) => <a key={x} aria-current={x === now ? 'page' : undefined} {...inPage(`/settings/${slug(x)}`, () => go(`/settings/${slug(x)}`, {}, !phone))}><span>{x}</span>{phone && <Icon name="next" size={18} />}</a>)}</nav></div>}
-      {now && <div className="page scroll"><div><header>{phone && <button className="round" aria-label="Back" onClick={() => go('/settings', {}, true)}><Icon name="back" size={22} /></button>}<h2>{now}</h2></header><Page key={now} section={now} account={kept.account} /></div></div>}
+      {now && <div className="page scroll"><div><header>{phone && <button className="round" aria-label="Back" onClick={() => go('/settings', {}, true)}><Icon name="back" size={22} /></button>}<h2>{now}</h2></header><Page key={now} section={now} account={kept.account} go={go} /></div></div>}
     </main>);
   }
   if (w.page === 'folders') return shell(<main id="main" className="places scroll" tabIndex={-1}><header><h1>Folders</h1>{phone && <a className="you" {...settings}><Face who={{ name: s.me!.name, email: s.me!.email ?? '' }} size={44} /></a>}</header><div>{[...main.slice(2), ...folders].map((i) => link(i, <><Icon name={i.icon} width={1.8} /><span className="one">{i.name}</span>{!!i.n && <span className="soft">{i.n}</span>}</>, `place d${i.deep ?? 0}`))}</div></main>);
@@ -156,7 +165,7 @@ export function App({ update }: { update: (() => void) | null }) {
     {search ? <header className="searching">{phone && <button className="round" aria-label="Back" onClick={() => go('/inbox')}><Icon name="back" size={22} /></button>}<h1 className="hide">Search</h1><Field words={words} find={find} focus={!words} clear={() => go('/inbox')} /><Narrow words={words} find={find} />{words && <p className="soft" role="status">{list?.ready && !list.trouble ? <><b>{count}</b>{list.total > 1 ? ', the newest first' : ''}</> : list?.trouble ? '' : 'Looking through your mail'}</p>}</header>
       : <header><div className="top"><Accounts title={title} count={count} />{phone && <><a className="round" aria-label="Search" {...inPage('/search', () => go('/search'))}><Icon name="search" size={21} /></a><a className="you" {...settings}><Face who={{ name: s.me!.name, email: s.me!.email ?? '' }} size={44} /></a></>}</div>{!phone && <Field words="" find={find} />}</header>}
     <Bar fix={fix} />
-    {w.place ? <Messages key={key} place={w.place} on={w.thread} open={openMail} /> : <div className="tips scroll"><h2>Or type it</h2><dl className="keys">{[['From Ada', 'from:ada'], ['Has a file', 'has:file'], ['Unread', 'is:unread'], ['In the last week', 'newer_than:7d'], ['Exactly these words', '"fence quote"'], ['Not this word', '-invoice']].map(([n, x]) => <div key={x}><dt>{n}</dt><dd><button onClick={() => find(x!)}>{x}</button></dd></div>)}</dl></div>}
+    {w.place ? <Messages key={key} place={w.place} on={w.thread} open={openMail} add={() => go('/add')} /> : <div className="tips scroll"><h2>Or type it</h2><dl className="keys">{[['From Ada', 'from:ada'], ['Has a file', 'has:file'], ['Unread', 'is:unread'], ['In the last week', 'newer_than:7d'], ['Exactly these words', '"fence quote"'], ['Not this word', '-invoice']].map(([n, x]) => <div key={x}><dt>{n}</dt><dd><button onClick={() => find(x!)}>{x}</button></dd></div>)}</dl></div>}
   </main>;
   if (phone) return shell(w.thread ? <Reader key={w.thread} thread={w.thread} dark={dark} back={() => (kept.from ? history.back() : back())} /> : column, w.thread || search ? 'white' : '');
   return shell(<>{column}{w.thread ? <Reader key={w.thread} thread={w.thread} dark={dark} /> : <section className="reader" aria-label="Message"><div className="nothing"><h2>Choose a message</h2><p>{ofKind('inbox').length ? 'Codes can be copied from the list without opening anything.' : ''}</p></div></section>}</>);

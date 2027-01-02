@@ -19,14 +19,16 @@ use std.tasks
 use std.time
 use accounts
 use fetch
+use imap
 use jmap
 use mailbox
 use people
+use servers
 use settings
 use tables
 use web
 
-struct Parts { db: postgres.Database, main: sealing.Key, id: openid.Service, s: sessions.Sessions, home: Text, mail: jmap.Site, web: Option[web.Web], waiting: tasks.Shared[Map[Int, Int]] }
+struct Parts { db: postgres.Database, main: sealing.Key, id: openid.Service, s: sessions.Sessions, home: Text, mail: jmap.Site, web: Option[web.Web], waiting: tasks.Shared[Map[Int, Int]], finding: servers.How }
 
 fn say(what: Text, status: Int) -> http.Response = http.json(json.Json.Object([json.field("error", json.Json.Text(what))])).with_status(status)
 fn done() -> http.Response = http.json(json.Json.Object([json.field("ok", json.Json.Bool(true))]))
@@ -34,13 +36,13 @@ fn done() -> http.Response = http.json(json.Json.Object([json.field("ok", json.J
 fn private(r: http.Response) -> http.Response = r.with_header("Cache-Control", "no-store").with_header("X-Content-Type-Options", "nosniff").with_header("Referrer-Policy", "no-referrer").with_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 
 // Most requests get one answer. Only news for the apps go on for long.
-fn call(x: Parts) -> fn(http.Call) -> ! uses net.connect, clock, random, io = fn(c) -> ! {
+fn call(x: Parts) -> fn(http.Call) -> ! uses net.connect, clock, random, io, secrets = fn(c) -> ! {
     if c.request.path == "/api/events" and c.request.method == "GET" { return events(x, c) }
     var r = c.request
     r.body = try c.body(jmap.BODY)
     try c.answer(try answer(x)(r))
 }
-fn answer(x: Parts) -> fn(http.Request) -> http.Response! uses net.connect, clock, random, io = fn(r) -> http.Response! {
+fn answer(x: Parts) -> fn(http.Request) -> http.Response! uses net.connect, clock, random, io, secrets = fn(r) -> http.Response! {
     if r.path == "/health" { let up = try x.db.first("select 1 as up"); return http.plain("ok\n") }
     if r.path == "/in" and r.method == "GET" {
         return x.id.start(r, r.param("to").otherwise("/")) catch why {
@@ -78,18 +80,36 @@ fn come_in(x: Parts, r: http.Request, p: openid.Person) -> http.Response! uses c
     return x.s.start(r, "{id}", http.redirect(p.to))
 }
 
-fn api(x: Parts, r: http.Request) -> http.Response! uses net.connect, clock, random, io {
+fn api(x: Parts, r: http.Request) -> http.Response! uses net.connect, clock, random, io, secrets {
     let me = match try people.of(x.db, x.main, x.s, r) { Some(p) => p, None => { return say("signed_out", 401) } }
     let parts = r.path.split("/")
     let what = parts[2]
     if parts.len == 3 and r.method == "GET" {
-        if what == "me" { return http.json(json.Json.Object([json.field("name", json.Json.Text(me.name)), json.field("email", match me.email { Some(e) => json.Json.Text(e), None => json.Json.Null })])) }
+        if what == "me" { return http.json(json.Json.Object([json.field("name", json.Json.Text(me.name)), json.field("email", match me.email { Some(e) => json.Json.Text(e), None => json.Json.Null }), json.field("guide", json.Json.Number(me.guide))])) }
         if what == "accounts" { return http.json(try accounts.list(x.db, me)) }
         if what == "sessions" { return http.json(try signed_in(x, r, me)) }
     }
     if parts.len == 3 and r.method == "POST" and what == "accounts" {
         let j = json.parse(r.body) catch _ { return say("not_json", 400) }
-        return match try accounts.add(x.db, me, j) { Account(a) => http.json(a).with_status(201), Wrong(field) => say(field, 422) }
+        let new = match accounts.typed(j) { Fine(n) => n, Mistake(field) => { return say(field, 422) } }
+        // Somebody who waits for an answer hears at once that a password is wrong, and nothing of it is kept.
+        if j.get("try") == Option.Some(json.Json.Bool(true)) {
+            let why = match try seldom(x, me.id, fn() = servers.lets_in(x.finding, servers.Place { host: new.host, port: new.port }, new.login, secret(new.password))) { Some(w) => w, None => { return say("busy", 429) } }
+            if why != "" { return say("refused_" + why, 422) }
+        }
+        return match try accounts.add(x.db, me, new) { Account(a) => http.json(a).with_status(201), Wrong(field) => say(field, 422) }
+    }
+    if parts.len == 3 and r.method == "POST" and (what == "servers" or what == "guide") {
+        let j = json.parse(r.body) catch _ { return say("not_json", 400) }
+        if what == "guide" {
+            let step = match j.get("step") { Some(v) => match v { Number(n) => n, _ => -1 }, None => -1 }
+            if step < 0 or step > 3 { return say("step", 422) }
+            try people.set_guide(x.db, me, step)
+            return done()
+        }
+        let address = mailbox.part(j, "address").trim()
+        if not accounts.is_address(address) { return say("address", 422) }
+        return match try seldom(x, me.id, fn() = servers.find(x.finding, imap.lower(address.split("@")[1]))) { Some(found) => http.json(found), None => say("busy", 429) }
     }
     if parts.len == 5 and what == "accounts" and parts[4] == "password" and r.method == "POST" {
         let id = parts[3].parse_int() catch _ { return say("not_there", 404) }
@@ -109,6 +129,20 @@ fn api(x: Parts, r: http.Request) -> http.Response! uses net.connect, clock, ran
         if what == "sessions" { return if try x.s.end_one("{me.id}", parts[3]) { done() } else { say("not_there", 404) } }
     }
     return say("not_there", 404)
+}
+// For what calls other servers and can take a while. Nobody gets more than a few of these at the same time. None if there are too many.
+const CALLS = 3
+fn seldom[T](x: Parts, me: Int, work: fn() -> T!) -> Option[T]! {
+    // These are counted beside the windows that wait for news, under a number that no person has.
+    let now = try x.waiting.change(fn(all) { var new = all; new.set(-me, all.get(-me).otherwise(0) + 1); return new })
+    let result: Option[T] = if now.get(-me).otherwise(0) > CALLS { Option.None } else {
+        Option.Some(work() catch why {
+            let back = try x.waiting.change(fn(all) { var new = all; new.set(-me, all.get(-me).otherwise(1) - 1); return new })
+            fail why
+        })
+    }
+    let back = try x.waiting.change(fn(all) { var new = all; new.set(-me, all.get(-me).otherwise(1) - 1); return new })
+    return result
 }
 // Tells an app when something has changed, so that it does not have to ask (RFC 8620, 7.3). It only says how far each account is, and
 // nothing about any message. It ends when somebody signs out or is blocked.
@@ -157,9 +191,10 @@ fn signed_in(x: Parts, r: http.Request, me: people.Person) -> json.Json! uses cl
     return json.Json.List(out)
 }
 
-fn serve(s: settings.Settings) -> ! uses io, net, clock, random, fs.read {
+fn serve(s: settings.Settings) -> ! uses io, net, clock, random, fs.read, secrets {
     let main_key = try s.main_key()
     let home = try s.home()
+    let finding = try s.finding()
     var how = http.on(try s.number("port", 8080))
     how.place.address = (try s.maybe("address")).otherwise("127.0.0.1")
     // The program in front takes care of the encryption. Only that program may reach this one.
@@ -179,7 +214,7 @@ fn serve(s: settings.Settings) -> ! uses io, net, clock, random, fs.read {
         let none: Map[Int, Int] = Map.new()
         try openid.open(try s.identity(), fn(id) = tasks.share(none, fn(waiting) = net.listen(how.place, fn(l) -> ! {
             print("ready on port {l.port}")
-            try http.serve_calls_at(l, how, call(Parts { db: db, main: main_key, id: id, s: kept, home: home, mail: mail, web: page, waiting: waiting }), fn(why) { print("trouble: {why}") })
+            try http.serve_calls_at(l, how, call(Parts { db: db, main: main_key, id: id, s: kept, home: home, mail: mail, web: page, waiting: waiting, finding: finding }), fn(why) { print("trouble: {why}") })
         })))
     })
 }

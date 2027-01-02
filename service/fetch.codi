@@ -18,7 +18,7 @@ use tables
 
 // `every` is how many seconds may pass between two looks into all folders. `inside` allows mail servers in the own network.
 pub struct How { pub every: Int, pub at_once: Int, pub inside: Bool, pub trust: Option[Text], pub reader_host: Text, pub reader_port: Int, pub providers: Map[Text, Text], pub once: Bool }
-struct Work { db: postgres.Database, k: mailbox.Keeper, how: How, id: Int, who: Text }
+struct Work { db: postgres.Database, k: mailbox.Keeper, how: How, id: Int, who: Text, since: Int }
 
 const LEASE = 600
 // A session ends after this long, so that a changed password or a new rule counts for everybody. In seconds.
@@ -79,7 +79,7 @@ fn work(db: postgres.Database, main: sealing.Key, how: How, turn: tasks.Shared[I
 }
 
 // Some messages of the system name the server, and a log should not. These words are also what the apps get.
-fn kind(why: Text) -> Text {
+pub fn kind(why: Text) -> Text {
     if why == imap.REFUSED { return "password" }
     if why.contains("not on the internet") { return "inside" }
     if why.starts_with("can't trust ") { return "certificate" }
@@ -92,10 +92,11 @@ fn account(db: postgres.Database, main: sealing.Key, how: How, who: Text, id: In
     let me = try (try people.by_id(db, main, person)).or_fail(GONE)
     let a = try (try accounts.open(db, me, id)).or_fail(GONE)
     let provider = how.providers.get(a.host).otherwise(match a.host { "imap.gmail.com" => "mx.google.com", "imap.googlemail.com" => "mx.google.com", _ => "" })
-    let w = Work { db: db, k: mailbox.Keeper { db: db, me: me, account: id, reader: mailbox.Reader { host: how.reader_host, port: how.reader_port, provider: provider } }, how: how, id: id, who: who }
+    let w = Work { db: db, k: mailbox.Keeper { db: db, me: me, account: id, reader: mailbox.Reader { host: how.reader_host, port: how.reader_port, provider: provider } }, how: how, id: id, who: who, since: a.since }
     let start = time.now().ns
     imap.open(imap.Server { host: a.host, port: a.port, trust: how.trust, inside: how.inside }, a.login, a.password, fn(first) -> ! {
         var s = first
+        if a.first { try count(w, var s) }
         while true {
             try look(w, var s)
             try w.note("update accounts set trouble = null, tries = 0, fetched = now() where id = {id} and person = {person} and holder = {who}")
@@ -119,6 +120,19 @@ fn Work.note(w: Work, q: sql.Query) -> ! {
 }
 // Says that this account is still being looked at. Fails if that is no longer wanted.
 fn Work.still(w: Work) -> ! = w.note("update accounts set held_until = now() + make_interval(secs => {LEASE}) where id = {w.id} and person = {w.k.me.id} and holder = {w.who} and not exists (select from people p where p.id = {w.k.me.id} and p.blocked)")
+
+// How much there is, before the first look, so that an app can say how far it is. A message in two folders counts twice, as it does there.
+fn count(w: Work, var s: imap.Session) -> ! uses clock {
+    var total = 0
+    for f in try s.folders() {
+        try w.still()
+        match try s.examine(f.name) {
+            Some(box) => { total += if w.since == 0 or box.count == 0 { box.count } else { (try s.marks(true)).filter(fn(m) = m.at >= w.since and m.flags & 8 == 0).len } }
+            None => {}
+        }
+    }
+    try w.note("update accounts set total = {total} where id = {w.id} and person = {w.k.me.id} and holder = {w.who}")
+}
 
 // One look into everything.
 fn look(w: Work, var s: imap.Session) -> ! uses net.connect, clock, random, secrets {
@@ -148,7 +162,7 @@ fn folder(w: Work, var s: imap.Session, f: imap.Folder, had: Option[mailbox.Know
     if not fresh and box.state > 0 and here.state == box.state and here.next == box.next and here.held == box.count { return here.id }
 
     var marks: List[imap.Mark] = []
-    if box.count > 0 { marks = try s.marks() }
+    if box.count > 0 { marks = try s.marks(w.since > 0) }
     var old: Map[Int, mailbox.Place] = Map.new()
     if not fresh { for p in try w.k.places(here.id) { old.set(p.uid, p) } }
     var changed: List[imap.Mark] = []
@@ -158,7 +172,8 @@ fn folder(w: Work, var s: imap.Session, f: imap.Folder, had: Option[mailbox.Know
         if m.flags & 8 != 0 { continue }
         match old.take(m.uid) {
             Some(p) => { if p.flags != m.flags or p.words != m.words { changed.push(m) } }
-            None => new.set(m.uid, m)
+            // What is older than somebody wanted stays at the provider.
+            None => { if w.since == 0 or m.at >= w.since { new.set(m.uid, m) } }
         }
     }
     try w.k.change(here.id, changed, old.keys())

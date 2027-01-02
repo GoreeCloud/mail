@@ -41,6 +41,16 @@ A question that forgets the person finds nothing, instead of everything. **This 
 
 **Proof of a sender** needs the name that the mail provider signs its results with. For Gmail it is built in. For others, write it into `fetch.providers`. Without it, Mail says “not checked”.
 
+## Adding an account
+
+- **Finding the server:** the service calls `imap.`, `mail.` and the domain itself, and takes the first one that answers and proves who it is. For a few large providers it knows the name, but none of them was called in a test. **Nobody else is asked about an address.** For a domain whose server is elsewhere, write it into `fetch.servers`.
+- **Trying the password:** with `"try": true`, the service signs in once before it keeps anything. The password is only sent to a server that has proved who it is.
+- **How far back:** `days` leaves out what is older. That mail stays at the provider. The day is fixed when the account is added, so nothing disappears later.
+- **How much there is** is counted before the first look, so that an app can show how far it is.
+- Nobody gets more than three such calls at the same time.
+
+For this, the running service calls mail servers itself. Before, only `mail-service fetch` did.
+
 ## Setting it up
 
 This needs PostgreSQL 15 or newer, OpenSSL 3, and a program in front that takes care of the encryption.
@@ -72,6 +82,7 @@ This needs PostgreSQL 15 or newer, OpenSSL 3, and a program in front that takes 
 | `reader.host`, `reader.port` | Where the program that reads messages is. Without them, port 8081 on the same computer |
 | `fetch.every`, `fetch.at_once` | Seconds between two looks into all folders, 300 without it. How many accounts are looked at together, 50 without it |
 | `fetch.providers` | For each mail server, the name that it signs its results with, as in `{ "imap.example.com": "mx.example.com" }` |
+| `fetch.servers` | For a domain, the server that its addresses belong to, as in `{ "example.com": "imap.provider.example" }`. With `:` and a number for another port |
 | `fetch.inside`, `fetch.trust_file` | Allows mail servers in your own network. A certificate of your own |
 | `identity.scopes`, `identity.trust_file` | Another sign-in service may need `openid profile email` to send a name. A certificate of your own |
 
@@ -86,23 +97,24 @@ The running service does not need the owner's password. Leave that file out wher
 | Address | What it does |
 | --- | --- |
 | `GET /in?to=/page`, `POST /out` | Signs in and out |
-| `GET /api/me` | Name and email address |
-| `GET /api/accounts`, `POST /api/accounts`, `DELETE /api/accounts/ID` | The mail accounts. A password goes in and never comes out. `trouble` says what is wrong: `password`, `server`, `certificate`, `inside` or `mail` |
+| `GET /api/me`, `POST /api/guide` | Name and email address, and how far somebody is with the setup: 0 new, 1 past the first account, 2 past the setup, 3 past the tips |
+| `POST /api/servers` | What an `address` needs: `password` with a server, `google`, `microsoft` or `unknown` |
+| `GET /api/accounts`, `POST /api/accounts`, `DELETE /api/accounts/ID` | The mail accounts. A password goes in and never comes out. `trouble` says what is wrong: `password`, `server`, `certificate`, `inside` or `mail`. With `try`, the same words come back as `refused_password` and so on. `total` and `here` say how far the first look is |
 | `POST /api/accounts/ID/password` | A new password, after it was changed at the provider |
 | `GET /api/sessions`, `DELETE /api/sessions/ID` | Where somebody is signed in |
 | `GET /health` | `ok` if the database answers |
 
 Mail itself, with lists, conversations, search, codes and news, comes over JMAP: see [What the apps get](JMAP.md). The pages of the [web app](WEB.md) have addresses such as `/inbox`, and its files are under `/a/`.
 
-## Results, December 26, 2026
+## Results, January 1, 2027
 
-`tests/service.py` runs the service with a real PostgreSQL 16 and a made-up Identity: 153 checks, none failed. Among them are 12 things that the user of the service must not be able to do in the database, and 1,500 questions of two people at the same time.
+`tests/service.py` runs the service with a real PostgreSQL 16 and a made-up Identity: 170 checks, none failed. Among them are 12 things that the user of the service must not be able to do in the database, and 1,500 questions of two people at the same time.
 
 Eight faults were planted on purpose. Seven were noticed, one of them only after a test was added. **The eighth is the proof for the second look:** the program no longer asked whose accounts they were, and still nobody saw anything of somebody else, because the database stopped it. With both looks switched off, seven checks failed.
 
 `tests/service_identity.py` signs in with the real engine that Identity is built from. GitHub runs all tests at every change.
 
-`tests/fetch.py` fetches mail from **Dovecot, a real mail server,** and from made-up ones: 189 checks, none failed. All mail in it is made up.
+`tests/fetch.py` fetches mail from **Dovecot, a real mail server,** and from made-up ones: around 200 checks, none failed. All mail in it is made up.
 
 | Test | Result |
 | --- | --- |
@@ -116,7 +128,7 @@ Eight faults were planted on purpose. Seven were noticed, one of them only after
 | What was asked | Only questions that change nothing |
 | Database and log | No name, sender, subject, text, code or password in either |
 
-Ten faults were planted on purpose, such as a folder that counts as done while a message is missing. All ten were noticed, one of them only after a test was added. The same assistant wrote the service and the tests, so this is not an independent check.
+Ten faults were planted on purpose, such as a folder that counts as done while a message is missing. All ten were noticed, one of them only after a test was added. Six more were planted in what adding an account brought. Five were noticed, and the database stopped the sixth, which wrote the step of one person to everybody. The same assistant wrote the service and the tests, so this is not an independent check.
 
 ## Limits
 
@@ -125,6 +137,8 @@ Ten faults were planted on purpose, such as a folder that counts as done while a
 - Changing the main key has no command yet.
 - Fetching was tested with Dovecot 2.3 only, and never with a real provider. Gmail and Outlook.com need their own way to sign in, which comes later.
 - Gmail shows a message once for each label. It is kept once here, but fetched several times. Labels of Gmail are not understood yet.
+- Counting before the first look takes a moment for a very large mailbox, and only then the first message arrives.
+- The server of a domain is not looked up in DNS records for mail (RFC 6186).
 - Messages of more than 50 MB: only the first million bytes are kept, and the app has to say so.
 - If the server of the household has public IPv6 addresses, Mail can't tell that they belong to it. A firewall has to protect them.
 - A message that breaks the reading program stays unread, also after an update of that program.
@@ -133,6 +147,6 @@ Ten faults were planted on purpose, such as a folder that counts as done while a
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-28T02:03:28+00:00 |
+| Last edited | 2027-01-01T22:44:22+00:00 |

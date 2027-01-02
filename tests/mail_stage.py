@@ -54,12 +54,16 @@ class Household:
         # Everything is on this computer, so a real browser needs no name from outside.
         self.front = Front(certs/'good.pem', certs/'good.key'); self.address = f'https://localhost:{self.front.port}'
         self.pg = database(t, certs); self.identity = openid.Provider(t, certs, (NAME, self.address + '/signed-in'), public); self.reader = subprocess.Popen([reader, '127.0.0.1:0'], stdout=subprocess.PIPE, text=True); port = int(self.reader.stdout.readline().rsplit(':', 1)[1])
-        self.S = t/'s.json'; self.S.write_text(json.dumps({**mail_service.settings(t, self.pg, self.identity.issuer, trust_file=str(certs/'root.pem')), 'home': self.address, 'behind_proxy': True, 'web': str(dist), 'reader': {'port': port}, 'fetch': {'every': 300, 'inside': True, 'trust_file': str(own/'trusted.pem'), 'providers': {HOST: 'mx.kiln.example'}}})); r = run(self.program, 'upgrade', self.S); ok(r.returncode == 0, 'the tables are made', r.stderr)
-        self.start(); self.home, self.work, self.bob = MadeUp(own), MadeUp(own), MadeUp(own); self.count = 0; self.now = datetime.now(timezone.utc).replace(microsecond=0)
+        # `new` belongs to nobody yet. Its domain leads to it, as the person who runs the server would write it down.
+        self.home, self.work, self.bob, self.new = MadeUp(own), MadeUp(own), MadeUp(own), MadeUp(own)
+        self.S = t/'s.json'; self.S.write_text(json.dumps({**mail_service.settings(t, self.pg, self.identity.issuer, trust_file=str(certs/'root.pem')), 'home': self.address, 'behind_proxy': True, 'web': str(dist), 'reader': {'port': port}, 'fetch': {'every': 300, 'inside': True, 'trust_file': str(own/'trusted.pem'), 'providers': {HOST: 'mx.kiln.example'}, 'servers': {'kiln.example': f'{HOST}:{self.new.port}', 'nothing.example': f'{HOST}:1'}}})); r = run(self.program, 'upgrade', self.S); ok(r.returncode == 0, 'the tables are made', r.stderr)
+        self.start(); self.count = 0; self.now = datetime.now(timezone.utc).replace(microsecond=0)
     def start(self): self.service = Mail(self.program, self.S); self.front.to = self.service.port; ok(self.service.port > 0, 'the service starts', self.service.said)
     def be(self, who, name=None): self.identity.who = {'sub': f'id-of-{who}', 'name': name or who.title(), 'email': f'{who}@reed.example', 'email_verified': True, 'roles': ['mailUser']}
-    def signed_in(self, who, name=None): self.be(who, name); b = Visitor(self.service.port, self.address[8:]); b.go(self.identity.enter(b.go('/in?to=/').to)); return b
-    def account(self, b, server, name, address): r = b.go('/api/accounts', 'POST', {'name': name, 'address': address, 'host': HOST, 'port': server.port, 'login': 'ada@kiln.example', 'password': 'first word'}); assert r.status == 201, r.text; return r.j['id']
+    def signed_in(self, who, name=None, guide=3):
+        """Somebody who is past the setup and the tips, unless `guide` says something else."""
+        self.be(who, name); b = Visitor(self.service.port, self.address[8:]); b.go(self.identity.enter(b.go('/in?to=/').to)); assert b.go('/api/guide', 'POST', {'step': guide}).status == 200; return b
+    def account(self, b, server, name, address, **more): r = b.go('/api/accounts', 'POST', {'name': name, 'address': address, 'host': HOST, 'port': server.port, 'login': 'ada@kiln.example', 'password': 'first word', **more}); assert r.status == 201, r.text; return r.j['id']
     def write(self, server, folder, who, subject, text=None, html=None, ago=0, to='Ada Reed <ada@reed.example>', seen=False, star=False, trust='pass', files=(), inside=(), answers=None, head=''):
         """Puts one message into a folder. `ago` is in minutes, `trust` what the mail server says about its sender."""
         self.count += 1; when = self.now - timedelta(minutes=ago); m = EmailMessage(); m['From'], m['To'], m['Subject'], m['Date'] = who, to, subject, format_datetime(when); number = f'{self.count}@{who.rsplit("@", 1)[1].strip("<>")}'; m['Message-ID'] = f'<{number}>'
@@ -72,6 +76,9 @@ class Household:
         domain = who.rsplit('@', 1)[1].strip('<>'); proof = f'Authentication-Results: mx.kiln.example; dkim={trust} header.d={domain}; spf={trust}; dmarc={trust} header.from={domain}\n' if trust else ''
         server.add(folder, (proof + head + m.as_string()).replace('\r\n', '\n').replace('\n', '\r\n').encode(), ' '.join(['\\Seen'] * seen + ['\\Flagged'] * star), when.strftime('%d-%b-%Y %H:%M:%S +0000')); return (answers or []) + [number]
     def look(self): self.pg.sql('update accounts set next_at = now(), holder = null, held_until = null', 'mail'); r = run(self.program, 'fetch', self.S, 'once', timeout=600); return ok(r.returncode == 0, 'a look ends well', (r.stdout + r.stderr).decode())
+    def fetching(self):
+        """Fetches all the time, as it does for a household. Ends with `terminate`."""
+        return subprocess.Popen([self.program, 'fetch', self.S], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     def end(self):
         self.service.end(); self.reader.terminate(); self.identity.down(); self.pg.stop()
 

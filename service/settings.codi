@@ -7,6 +7,7 @@ use std.sealing
 use std.signatures
 use fetch
 use mailbox
+use servers
 
 pub struct Settings { file: json.Json }
 
@@ -74,6 +75,14 @@ pub fn Settings.fetching(s: Settings, once: Bool) -> fetch.How! uses fs.read {
     match s.at("fetch.providers") { Some(v) => match v { Object(l) => for f in l { names.set(f.name, match f.value { Text(t) => t, _ => { fail "the setting `fetch.providers` needs a text for each mail server" } }) }, _ => { fail "the setting `fetch.providers` has to be a list of names" } }, None => {} }
     let trust = match try s.maybe("fetch.trust_file") { Some(path) => Option.Some((try files.read_target(path, 100000)).data), None => Option.None }
     return fetch.How { every: every, at_once: if once { 1 } else { at_once }, inside: try s.yes("fetch.inside"), trust: trust, reader_host: (try s.maybe("reader.host")).otherwise("127.0.0.1"), reader_port: try s.number("reader.port", 8081), providers: names, once: once }
+}
+
+// Mail servers that can't be found by the name of an address.
+pub fn Settings.finding(s: Settings) -> servers.How! uses fs.read {
+    let how = try s.fetching(false)
+    var named: Map[Text, Text] = Map.new()
+    match s.at("fetch.servers") { Some(v) => match v { Object(l) => for f in l { match f.value { Text(t) => { let there = try servers.place(t); named.set(f.name, t) }, _ => { fail "the setting `fetch.servers` needs a text for each domain" } } }, _ => { fail "the setting `fetch.servers` has to be a list of domains" } }, None => {} }
+    return servers.How { trust: how.trust, inside: how.inside, named: named }
 }
 
 // `who` is "database" for the service, and "owner" for changes to the tables. The service itself never gets the owner's password.

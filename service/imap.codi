@@ -32,19 +32,15 @@ pub struct Folder { pub name: Text, pub shown: Text, pub role: Text, pub delimit
 // `state` counts every change in the folder, or is 0 if the server can't do that.
 pub struct Box { pub validity: Int, pub count: Int, pub next: Int, pub state: Int }
 // `flags`: 1 read, 2 answered, 4 marked, 8 deleted, 16 a draft. `words` are the labels that a server keeps, one in each line.
-pub struct Mark { pub uid: Int, pub flags: Int, pub words: Text }
+// `at` is when it came, in seconds, or 0 if nobody asked for that.
+pub struct Mark { pub uid: Int, pub flags: Int, pub words: Text, pub at: Int }
 pub struct Message { pub uid: Int, pub at: time.Time, pub size: Int, pub raw: Text }
 
 // Signs in, and hands the session to `work`.
 pub fn open[T](to: Server, login: Text, password: Secret[Text], work: fn(Session) -> T!) -> T! uses net.connect, clock, secrets {
-    var target = net.to(to.host, to.port)
-    target.limit = QUIET
-    match to.trust { Some(pem) => { target = target.trusting(pem) }, None => {} }
-    if not to.inside { target = target.outside_only() }
-    return net.connect(target, fn(c) -> T! {
+    return net.connect(target(to), fn(c) -> T! {
         var s = Session { c: c, can: [], count: 0, until: 0 }
-        let hello = try next(c, LINE)
-        if hello.tag != "*" or hello.kind != "OK" and hello.kind != "PREAUTH" { fail "the mail server does not let anybody in at the moment" }
+        let hello = try welcome(c)
         try s.abilities()
         if hello.kind == "OK" {
             try s.sign_in(login, password)
@@ -52,6 +48,19 @@ pub fn open[T](to: Server, login: Text, password: Secret[Text], work: fn(Session
         }
         return work(s)
     })
+}
+// Whether there is a mail server that proves who it is. Nobody signs in for that.
+pub fn greets(to: Server) -> Bool! uses net.connect, clock = net.connect(target(to), fn(c) -> Bool! { let hello = try welcome(c); return true })
+fn target(to: Server) -> net.Target {
+    var target = net.to(to.host, to.port)
+    target.limit = QUIET
+    match to.trust { Some(pem) => { target = target.trusting(pem) }, None => {} }
+    return if to.inside { target } else { target.outside_only() }
+}
+fn welcome(c: net.Connection) -> Answer! uses clock {
+    let hello = try next(c, LINE)
+    if hello.tag != "*" or hello.kind != "OK" and hello.kind != "PREAUTH" { fail "the mail server does not let anybody in at the moment" }
+    return hello
 }
 // Leaves out some numbers, for when a copy of the session has asked something.
 pub fn Session.skip(var s: Session, count: Int) { s.count += count }
@@ -141,9 +150,9 @@ pub fn Session.examine(var s: Session, name: Text) -> Option[Box]! uses clock {
     }
 }
 
-// What is in the open folder, without the messages themselves.
-pub fn Session.marks(var s: Session) -> List[Mark]! uses clock {
-    let tag = try s.ask("UID FETCH 1:* (UID FLAGS)")
+// What is in the open folder, without the messages themselves. `dated` asks when each one came, too.
+pub fn Session.marks(var s: Session, dated: Bool) -> List[Mark]! uses clock {
+    let tag = try s.ask("UID FETCH 1:* (UID FLAGS{if dated { " INTERNALDATE" } else { "" }})")
     var all: List[Mark] = []
     while true {
         let a = try s.answer(tag, LINE)
@@ -155,7 +164,7 @@ pub fn Session.marks(var s: Session) -> List[Mark]! uses clock {
         if all.len > MESSAGES { fail "a folder holds more than {MESSAGES} messages" }
     }
 }
-fn mark(a: Answer) -> Option[Mark]! {
+fn mark(a: Answer) -> Option[Mark]! uses clock {
     let l = try fetched(a)
     match pair(l, "UID") {
         Some(u) => {
@@ -173,7 +182,7 @@ fn mark(a: Answer) -> Option[Mark]! {
                 None => return Option.None
             }
             if flags > 31 { fail UNCLEAR }
-            return Option.Some(Mark { uid: try number(word(u)), flags: flags, words: words.sorted().join("\n") })
+            return Option.Some(Mark { uid: try number(word(u)), flags: flags, words: words.sorted().join("\n"), at: match pair(l, "INTERNALDATE") { Some(d) => moment(word(d)).ns / time.SECOND, None => 0 } })
         }
         None => return Option.None
     }
@@ -417,7 +426,7 @@ fn number(t: Text) -> Int! {
     }
     return n
 }
-fn lower(t: Text) -> Text = changed(t, 65, 90, 32)
+pub fn lower(t: Text) -> Text = changed(t, 65, 90, 32)
 fn upper(t: Text) -> Text = changed(t, 97, 122, -32)
 fn changed(t: Text, from: Int, to: Int, by: Int) -> Text {
     if t.len > 200 { return t }

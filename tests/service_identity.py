@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
             if not ok(f, 'the engine asks for the password', (r.status, r.to, r.text[:600])): return b, r
             r = there(html.unescape(f[1]), {'username': who, 'password': password, 'credentialId': ''}, jar)
             return b, b.go(r.to.removeprefix(MAIL)) if (r.to or '').startswith(MAIL + '/signed-in') else r
-        a, r = sign_in('ada'); ok(r.status == 303 and r.to == '/inbox' and a.go('/api/me').j == {'name': 'Ada Reed', 'email': None}, 'somebody with the role signs in, and Mail knows the name', (r.status, r.text, m.said))
+        a, r = sign_in('ada'); ok(r.status == 303 and r.to == '/inbox' and a.go('/api/me').j == {'name': 'Ada Reed', 'email': None, 'guide': 0}, 'somebody with the role signs in, and Mail knows the name', (r.status, r.text, m.said))
         for who, why in (('bob', 'without the role'), ('eve', 'with a role of the same name elsewhere')): b, r = sign_in(who); ok(r.status == 403 and 'no access' in r.text and b.go('/api/me').status == 401, f'nobody gets in {why}', (r.status, r.text))
         b, r = sign_in('ada', 'wrong'); ok(b.go('/api/me').status == 401, 'nor with a wrong password'); ok(pg.sql('select count(*) from people', 'mail') == '1', 'and nobody else is known')
         # The owner takes the role away. At the next sign-in, everything of that person is closed.

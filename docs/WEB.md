@@ -16,6 +16,22 @@ Mail in a browser, on a computer, a tablet and a phone. It can be installed like
 - **Settings** for look, text size, space, codes, conversations, keys, accounts and signed-in devices.
 - **Light and dark, keys, and very large letters.** It works down to a width of 320 pixels, which is the same as a zoom of 400% on a computer.
 
+## The first start
+
+Signing in is the first of three steps. Somebody new then adds an account and chooses a look. How far they are is kept at the service, so they go on where they stopped, also on another device, and nobody is asked twice.
+
+| Step | What happens |
+| --- | --- |
+| 2. Add an account | Mail [finds the server](SERVICE.md#adding-an-account) and tries the password before anything is kept. A name, a color, and how far back: 30 days, a year or everything. Then a bar shows how much has arrived, and “Stop” takes it all back |
+| 3. Make it yours | Space, light or dark, and keys, with a made-up inbox beside it that changes at once |
+| Tips | Up to three. Each points at the real thing, and only at what is there, also when it arrives meanwhile. Whoever copies the code moves on by that alone. Escape skips them |
+
+“Not now” is there from the start. Settings, Support shows the setup and the tips again. Settings, Accounts adds another account.
+
+**Left out until they work,** although they are in the drawings: the pages of Google and Microsoft, outgoing mail, notifications, other sets of keys, swiping, asking about new senders, and the tip about archiving.
+
+**Not in the drawings,** and made of their pieces: writing down a server by hand, the messages when something is wrong, “Your mail is here”, and the color at the edge of the list.
+
 ## How a message is shown
 
 Every message counts as hostile. Three walls stand between it and the reader, and each is tested alone.
@@ -49,9 +65,9 @@ It asks nobody but the service for anything. Its fonts are part of it.
 | `npm run check` | The types |
 | `python3 tests/web.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL` | Everything below. It needs Playwright with its Chromium |
 
-## Results, December 27, 2026
+## Results, January 1, 2027
 
-`tests/web.py` uses the app in a real browser, with the real service, a real PostgreSQL and made-up mail: 101 checks, none failed.
+`tests/web.py` uses the app in a real browser, with the real service, a real PostgreSQL and made-up mail: 145 checks, none failed.
 
 | Test | Result |
 | --- | --- |
@@ -59,11 +75,12 @@ It asks nobody but the service for anything. Its fonts are part of it.
 | A program and a picture put into the frame on purpose, past the cleaner | The other two walls stopped both |
 | 3,000 random messages made of rubbish | Only harmless pieces left, also when a browser reads them again |
 | Every screen on a phone, a small phone and a tablet, light and dark | Everything fits, has a name for screen readers and enough contrast |
+| Somebody new on a computer, a tablet and two phones | They get from the sign-in to their first code. A wrong password keeps nothing, no button covers what is wrong, and no tip covers what it points at |
 | Signed out from elsewhere | The mail is gone from the page within seconds |
 
 **The test found faults, which are repaired:** a message that is 200,000 boxes deep stopped the browser for two minutes, Mail noticed a lost connection far too late, marked words were too pale in the dark, and a new version was not offered in the first window.
 
-Fifteen faults were planted on purpose, such as a code that is copied with a gap, or a frame that may run programs. All were noticed.
+Fifteen faults were planted on purpose, such as a code that is copied with a gap, or a frame that may run programs. All were noticed. Six more were planted in the setup and the tips. All were noticed, one of them only after a test was added.
 
 The same assistant wrote the app and the tests, so this is not an independent check. The pictures of each screen were compared with the drawings by the same assistant.
 
@@ -71,7 +88,8 @@ The same assistant wrote the app and the tests, so this is not an independent ch
 
 - **Only reading.** Buttons for writing, archiving, snoozing, starring and labels are left out until they work.
 - Opening a message does not mark it as read, because nothing at the provider is changed yet.
-- **No setup yet.** An account can be added only through the [service](SERVICE.md#for-the-apps). A wizard and tips come next.
+- **Gmail and Outlook.com can’t be added yet.** Mail says so, and asks for no password.
+- The name and color of an account can’t be changed later.
 - Pictures of senders are missing. A letter stands there, or a gray shield for a sender who is not proven.
 - The browser keeps a copied code until something else is copied. A page may not clear it safely.
 - Tried with Chromium only, not with Firefox or Safari, and not on a real phone.
@@ -81,6 +99,6 @@ The same assistant wrote the app and the tests, so this is not an independent ch
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-28T02:03:28+00:00 |
+| Last edited | 2027-01-01T22:44:22+00:00 |

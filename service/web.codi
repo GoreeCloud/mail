@@ -35,7 +35,7 @@ pub fn open(folder: Text, issuer: Text) -> Web! uses fs.read {
     return Web { files: all, rules: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'{there}; base-uri 'none'; frame-ancestors 'none'" }
 }
 // Every address of the app is the same page. What nobody knows stays unknown, so that a wrong link does not look like a page.
-const PAGES = "inbox codes starred drafts sent archive junk trash folder folders search settings"
+const PAGES = "inbox codes starred drafts sent archive junk trash folder folders search settings setup add"
 pub fn Web.answer(w: Web, path: Text) -> Option[http.Response] {
     let page = path == "/" or path.split("/").len <= 4 and PAGES.split(" ").contains(path.split("/")[1])
     let f = match w.files.get(if page { "/index.html" } else { path }) { Some(f) => f, None => { return Option.None } }
