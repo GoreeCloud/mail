@@ -1,0 +1,163 @@
+// Mail on a server of our own: the engine beside this service, and who has a mailbox there. SPDX-License-Identifier: Apache-2.0
+//
+// The engine is Stalwart, a program of its own. Nobody here ever gets a password for it: this service makes one for each mailbox, keeps
+// it locked like the password of any other account, and is the only one who calls the engine. Who has a mailbox is decided by the
+// person who runs the server, never by somebody who is signed in.
+use std.base64
+use std.http
+use std.json
+use std.postgres
+use std.random
+use accounts
+use people
+use tables
+
+// `url` is where the engine is managed, and `host` and `port` where mail is read. `name` is what it signs its results with. `public`
+// is empty as long as no mail comes from or goes to the internet.
+pub struct Own { pub url: Text, pub host: Text, pub port: Int, pub name: Text, pub private: Text, pub apps: Text, pub public: Text, pub word: Secret[Text], pub trust: Option[Text] }
+pub fn Own.domains(o: Own) -> List[Text] = [o.private, o.apps, o.public].filter(fn(d) = d != "")
+pub fn Own.is_at(o: Own, host: Text, port: Int) -> Bool = host == o.host and port == o.port
+
+// What the engine checks at each message. OURS and INNER are the domains.
+const ADDRESS = embed("rules-address.sieve")
+const SENDER = embed("rules-sender.sieve")
+
+// The account of this service at the engine. It may look up and make mailboxes, but can't read those of others or change a rule. It has
+// the rights of a mailbox as well, because the engine lets nobody hand out what they don't have.
+const KEEPER = "mail-service"
+const MAY = "sysDomainGet sysDomainQuery sysAccountGet sysAccountQuery sysAccountCreate sysAccountUpdate"
+// What a mailbox may do. Passwords, rules and sharing are not its business.
+const MAILBOX = "authenticate imapAuthenticate imapCapability imapId imapEnable imapNamespace imapList imapLsub imapStatus imapSelect imapExamine imapFetch imapSearch imapIdle imapStore imapAppend imapCopy imapMove imapCreate imapRename imapDelete imapSubscribe imapExpunge emailSend emailReceive"
+// Names that people expect somebody else behind.
+const TAKEN = "abuse admin administrator apps daemon family goreecloud hostmaster info mail mail-service mailer-daemon no-reply noreply postmaster root security support system webmaster"
+pub fn is_name(t: Text) -> Bool {
+    if t.len < 2 or t.len > 32 or TAKEN.split(" ").contains(t) { return false }
+    for i in 0..t.len {
+        let c = t.byte(i)
+        let letter = c >= 97 and c <= 122
+        if i == 0 and not letter { return false }
+        if not (letter or c >= 48 and c <= 57 or (c == 45 or c == 46 or c == 95) and t.byte(i - 1) != c) { return false }
+    }
+    let last = t.byte(t.len - 1)
+    return last >= 97 and last <= 122 or last >= 48 and last <= 57
+}
+
+pub fn is_domain(t: Text) -> Bool = accounts.is_address("x@" + t) and not t.chars().any(fn(c) = c.byte(0) >= 65 and c.byte(0) <= 90)
+
+fn object(l: List[json.Field]) -> json.Json = json.Json.Object(l)
+fn both(a: List[json.Field], b: List[json.Field]) -> List[json.Field] {
+    var out = a
+    for f in b { out.push(f) }
+    return out
+}
+fn words(name: Text, value: Text) -> json.Field = json.field(name, json.Json.Text(value))
+fn yes(name: Text, value: Bool) -> json.Field = json.field(name, json.Json.Bool(value))
+fn kind(name: Text, value: Text) -> json.Field = json.field(name, object([words("@type", value)]))
+// A set is an object there, with `true` for each thing in it.
+fn these(name: Text, l: List[Text]) -> json.Field = json.field(name, object(l.map(fn(x) = yes(x, true))))
+fn rule(name: Text, always: Text) -> json.Field = json.field(name, object([json.field("match", object([])), words("else", always)]))
+fn arriving(name: Text, there: Text, elsewhere: Text) -> json.Field = json.field(name, object([json.field("match", object([json.field("0", object([words("if", "listener == 'arriving'"), words("then", there)]))])), words("else", elsewhere)]))
+fn rights(list: Text) -> json.Field = json.field("permissions", object([words("@type", "Replace"), these("enabledPermissions", list.split(" ")), these("disabledPermissions", [])]))
+fn word(name: Text, value: Secret[Text]) -> json.Field uses secrets = json.field(name, object([json.field("0", object([words("@type", "Password"), words("secret", expose(value))]))]))
+
+// Whom the engine is asked as. What it says never goes into a log as it is: an answer may repeat what was sent.
+struct Desk { url: Text, login: Text, word: Secret[Text], trust: Option[Text] }
+fn Desk.ask(d: Desk, what: Text, args: json.Json) -> json.Json! uses net.connect, clock, secrets {
+    let calls = json.Json.Object([json.field("using", json.texts(["urn:ietf:params:jmap:core", "urn:stalwart:jmap"])), json.field("methodCalls", json.Json.List([json.Json.List([json.Json.Text("x:" + what), args, json.Json.Text("0")])]))])
+    var q = http.ask("POST", d.url + "/jmap/").with_header("Authorization", "Basic " + base64.encode(d.login + ":" + expose(d.word))).with_body("application/json", json.write(calls, 0))
+    match d.trust { Some(t) => { q = q.trusting(t) }, None => {} }
+    let r = q.send() catch why { fail "the mail engine does not answer" }
+    if r.status == 401 { fail "the mail engine does not let this service in" }
+    if r.status != 200 { fail "the mail engine refused {what} with {r.status}" }
+    let answers = match (try json.parse(r.body)).get("methodResponses") { Some(v) => match v { List(l) => l, _ => [] }, None => [] }
+    let first = match answers.first() { Some(v) => match v { List(l) => l, _ => [] }, None => [] }
+    if first.len < 2 or first[0] != json.Json.Text("x:" + what) { fail "the mail engine did not understand {what}" }
+    return first[1]
+}
+fn list(j: json.Json, name: Text) -> List[json.Json] = match j.get(name) { Some(v) => match v { List(l) => l, _ => [] }, None => [] }
+fn said(j: json.Json, name: Text) -> Text = match j.get(name) { Some(v) => match v { Text(t) => t, _ => "" }, None => "" }
+fn Desk.all(d: Desk, what: Text) -> List[json.Json]! uses net.connect, clock, secrets = list(try d.ask(what + "/get", object([json.field("ids", json.Json.Null)])), "list")
+// Why something was not done, without what was sent.
+fn done(what: Text, answer: json.Json, part: Text, other: Text, key: Text) -> json.Json! {
+    match answer.get(part) { Some(l) => match l.get(key) { Some(v) => { return v }, None => {} }, None => {} }
+    let no = match answer.get(other) { Some(l) => l.get(key).otherwise(json.Json.Null), None => json.Json.Null }
+    fail "the mail engine did not accept {what}: {said(no, "type")} {list(no, "properties").map(fn(p) = json.write(p, 0)).join(" ")}"
+}
+fn Desk.make(d: Desk, what: Text, value: json.Json) -> Text! uses net.connect, clock, secrets = said(try done(what, try d.ask(what + "/set", object([json.field("create", object([json.field("new", value)]))])), "created", "notCreated", "new"), "id")
+fn Desk.change(d: Desk, what: Text, id: Text, value: json.Json) -> ! uses net.connect, clock, secrets { let x = try done(what, try d.ask(what + "/set", object([json.field("update", object([json.field(id, value)]))])), "updated", "notUpdated", id) }
+fn Desk.drop(d: Desk, what: Text, id: Text) -> ! uses net.connect, clock, secrets { let x = try d.ask(what + "/set", object([json.field("destroy", json.texts([id]))])) }
+// Makes it, or brings it up to date if it is there. Gives its number.
+fn Desk.have(d: Desk, what: Text, name: Text, always: List[json.Field]) -> Text! uses net.connect, clock, secrets {
+    match (try d.all(what)).find(fn(x) = said(x, "name") == name) {
+        Some(x) => { try d.change(what, said(x, "id"), object(always)); return said(x, "id") }
+        None => { return d.make(what, object(both([words("name", name)], always))) }
+    }
+}
+fn Desk.account(d: Desk, name: Text, domain: Text, more: List[json.Field]) -> ! uses net.connect, clock, secrets {
+    match (try d.all("Account")).find(fn(x) = said(x, "name") == name and said(x, "domainId") == domain) {
+        Some(x) => { try d.change("Account", said(x, "id"), object(more)) }
+        None => { let id = try d.make("Account", object(both([words("@type", "User"), words("name", name), words("domainId", domain)], more))) }
+    }
+}
+
+// What the person who runs the server writes down for the engine, only while it is set up. `login` is its recovery account.
+pub struct Plan { pub url: Text, pub login: Text, pub word: Secret[Text], pub certificate: Text, pub key: Secret[Text], pub reading: Text, pub writing: Text, pub managing: Text, pub arriving: Text }
+
+// Sets the engine up, or brings it up to date. It has to run in its recovery mode, in which it takes no mail.
+pub fn prepare(o: Own, p: Plan) -> ! uses net.connect, clock, secrets {
+    let d = Desk { url: p.url, login: p.login, word: p.word, trust: Option.None }
+    // Nothing is loaded from elsewhere and shown to people here, and no rule comes from the internet by itself.
+    for a in try d.all("Application") { try d.change("Application", said(a, "id"), object([yes("enable", false)])) }
+    try d.change("SpamSettings", "singleton", object([yes("enable", o.public != ""), json.field("spamFilterRulesUrl", json.Json.Null)]))
+
+    let domain = [kind("certificateManagement", "Manual"), kind("dnsManagement", "Manual"), kind("dkimManagement", "Automatic"), kind("subAddressing", "Enabled"), yes("enable", true), yes("allowRelaying", false)]
+    let private = try d.have("Domain", o.private, domain)
+    let apps = try d.have("Domain", o.apps, domain)
+    if o.public != "" { let public = try d.have("Domain", o.public, domain) }
+    let old = try d.all("Certificate")
+    let new = try d.make("Certificate", object([json.field("certificate", object([words("@type", "Text"), words("value", p.certificate)])), json.field("privateKey", object([words("@type", "Text"), words("secret", expose(p.key))]))]))
+    try d.change("SystemSettings", "singleton", object([words("defaultHostname", o.name), words("defaultDomainId", private), words("defaultCertificateId", new)]))
+    for c in old { try d.drop("Certificate", said(c, "id")) }
+
+    // Only these doors, all of them encrypted. The one for the internet is there only if there is public mail.
+    var doors = [["reading", "imap", p.reading], ["writing", "smtp", p.writing], ["managing", "http", p.managing]]
+    if o.public != "" { doors.push(["arriving", "smtp", p.arriving]) }
+    for l in try d.all("NetworkListener") { if not doors.any(fn(x) = x[0] == said(l, "name")) { try d.drop("NetworkListener", said(l, "id")) } }
+    for x in doors { let id = try d.have("NetworkListener", x[0], [these("bind", [x[2]]), words("protocol", x[1]), yes("useTls", true), yes("implicitTls", x[0] != "arriving")]) }
+
+    let ours = o.domains().map(fn(x) = json.quoted(x)).join(",")
+    let inner = [o.private, o.apps].map(fn(x) = json.quoted(x)).join(",")
+    let guard = ADDRESS.split("OURS").join(ours).split("INNER").join(inner)
+    let visible = SENDER.split("OURS").join(ours)
+    let a = try d.have("SieveSystemScript", "address", [words("contents", guard), yes("isActive", true)])
+    let b = try d.have("SieveSystemScript", "sender", [words("contents", visible), yes("isActive", true)])
+    try d.change("MtaStageRcpt", "singleton", object([rule("script", "'address'"), rule("allowRelaying", if o.public != "" { "!is_empty(authenticated_as)" } else { "false" })]))
+    // The engine ties what it checks about the internet to the number 25. In a container that door often has another number, and then it
+    // would check nothing and say nothing. So everything here goes by the name of the door.
+    try d.change("MtaStageData", "singleton", object(both([rule("script", "'sender'")], "AuthResults Date MessageId Received ReceivedSpf ReturnPath".split(" ").map(fn(x) = arriving("add{x}Header", "true", "false")))))
+    try d.change("SenderAuth", "singleton", object("dmarcVerify reverseIpVerify spfEhloVerify spfFromVerify".split(" ").map(fn(x) = arriving(x, "relaxed", "disable"))))
+    try d.change("MtaStageEhlo", "singleton", object([arriving("rejectNonFqdn", "true", "false")]))
+    try d.change("MtaStageAuth", "singleton", object([rule("mustMatchSender", "true"), arriving("require", "false", "true"), arriving("saslMechanisms", "false", "[plain, login]")]))
+    try d.account(KEEPER, private, [word("credentials", o.word), rights(MAY + " " + MAILBOX)])
+}
+
+// Gives somebody the mailbox with this name, or makes a new password for the one they have. It can be called again after something
+// broke in between: each step is either done already or still to do.
+pub fn give(db: postgres.Database, o: Own, me: people.Person, name: Text) -> Text! uses net.connect, clock, random, secrets {
+    if not is_name(name) { fail "a name has 2 to 32 small letters, digits, dots, dashes or underlines, begins with a letter, and is not one that belongs to the server" }
+    let d = try tables.for_person(db, me.id, fn(t) = t.run("insert into mailboxes (name, person) values ({name}, {me.id}) on conflict do nothing"))
+    let mine = try tables.for_person(db, me.id, fn(t) = t.first("select name from mailboxes where person = {me.id}"))
+    let has = match mine { Some(r) => try r.text("name"), None => { fail "the name {name} belongs to somebody else" } }
+    if has != name { fail "this person already has the mailbox {has}" }
+
+    let desk = Desk { url: o.url, login: KEEPER + "@" + o.private, word: o.word, trust: o.trust }
+    let there = try desk.all("Domain")
+    let number = fn(x: Text) -> Text! = said(try (there.find(fn(y) = said(y, "name") == x)).or_fail("the mail engine does not know {x}; run `mail-service prepare` first"), "id")
+    let new = random.code()
+    var also: List[json.Field] = []
+    if o.public != "" { also.push(json.field("0", object([words("name", name), words("domainId", try number(o.public)), yes("enable", true)]))) }
+    try desk.account(name, try number(o.private), [word("credentials", new), json.field("aliases", object(also)), rights(MAILBOX)])
+    let address = name + "@" + o.private
+    try accounts.keep_own(db, me, address, o.host, o.port, new)
+    return address
+}

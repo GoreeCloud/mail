@@ -14,7 +14,7 @@
 - `main` is protected. Every change needs a pull request with all required checks passing.
 - Update the affected files in `docs/` in the same pull request.
 
-Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/engine.py`. After a change to lists or snoozing, `tests/organize.py`. After a change to the reader, `tests/reader.py`. After a change to the service, `tests/service.py FOLDER-OF-CODI`. After a change to fetching, `tests/fetch.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to pictures of senders, `tests/pictures.py` with the same two. After a change to what the apps get or to the tables, `tests/jmap.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to the web app or to how it is handed out, `npm run check` and `npm run build` in `web/`, then `tests/web.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to the engine, `codi lock` in `service/`. After any change to the engine, also `tests/engine.py --others FOLDER` and `tests/android.py`
+Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/engine.py`. After a change to lists or snoozing, `tests/organize.py`. After a change to the reader, `tests/reader.py`. After a change to the service, `tests/service.py FOLDER-OF-CODI`. After a change to fetching, `tests/fetch.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to pictures of senders, `tests/pictures.py` with the same two. After a change to mailboxes on the own server, `tests/own_server.py` with the same two and the mail engine. After a change to what the apps get or to the tables, `tests/jmap.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to the web app or to how it is handed out, `npm run check` and `npm run build` in `web/`, then `tests/web.py FOLDER-OF-CODI PROGRAM-THAT-READS-MAIL`. After a change to the engine, `codi lock` in `service/`. After any change to the engine, also `tests/engine.py --others FOLDER` and `tests/android.py`
 
 - The web app never puts HTML or styles into a page as text, and its page never allows `unsafe-inline`. A new element, attribute or style in `web/src/clean.ts` needs a line in `tests/web.py`.
 - The web app keeps no mail in the browser. A button is shown only when it works.
@@ -28,6 +28,6 @@ Verify: `python3 scripts/check_docs.py` and `CODI=/path/to/codi python3 tests/en
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.11 |
+| Internal document revision | rev.12 |
 | External document version | 1.0.0 |
-| Last edited | 2027-01-02T01:46:56+00:00 |
+| Last edited | 2027-01-02T08:32:31+00:00 |

@@ -12,15 +12,15 @@ A phase ends when its gate passes, not on a date.
 | 5. Linux | Qt Quick app, tray, shortcuts, packages | Install, update, remove and visual checks pass | Planned |
 | 6. Household | Shared mailboxes, child accounts, Outlook.com, Sunday delivery, Paper trail | My family completes its daily tasks without help | Planned |
 | 7. Candidate | Encryption, protected messages, all six platform systems assessed, security tests, restore rehearsal, comparison tests | Release Candidate entry with evidence. Every feature passes “match, surpass, prove” | Planned |
-| 8. Own mail server | A separate project: engine, address, sending reputation, unlimited masked addresses | My separate decision | Not decided |
+| 8. Own mail server | Private, app and public mail with an engine beside Mail, sending reputation, unlimited masked addresses | Private mail first. Public mail needs my separate yes | Started January 2, 2027. [Mailboxes for private mail](OWN-SERVER.md) work in the tests. App mail and real public delivery are missing |
 
 **Build order:** service and web together, then Android, then Linux. Windows, macOS, iOS and iPadOS follow, then a watch app for codes and quick replies. TV is left out, because reading private mail there has little use.
 
-**About phase 8:** Stalwart is the first engine to assess. It speaks JMAP, IMAP and SMTP, and is AGPL-3.0 beside a paid license. [Version 1.0.0](https://newreleases.io/project/github/stalwartlabs/stalwart/release/v1.0.0) came out on October 26, 2026. Its new test suites are private, which counts against it. Getting mail delivered reliably from a small server is the harder problem.
+**About phase 8:** Stalwart passed the first tests. It speaks JMAP, IMAP and SMTP, and is AGPL-3.0 beside a paid license. [Version 1.0.0](https://newreleases.io/project/github/stalwartlabs/stalwart/release/v1.0.0) came out on October 26, 2026. Its new test suites are private, which counts against it. Getting mail delivered reliably from a small server is the harder problem.
 
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.14 |
+| Internal document revision | rev.15 |
 | External document version | 1.0.0 |
-| Last edited | 2027-01-02T01:46:56+00:00 |
+| Last edited | 2027-01-02T08:32:31+00:00 |

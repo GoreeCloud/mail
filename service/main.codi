@@ -5,6 +5,8 @@
 //     mail-service people SETTINGS       lists who uses Mail
 //     mail-service block SETTINGS ID     signs somebody out at once and keeps them out. `allow` takes that back
 //     mail-service serve SETTINGS        runs the service, with a user that owns nothing
+//     mail-service prepare SETTINGS      sets up the mail engine of our own server, while that runs in its recovery mode
+//     mail-service mailbox SETTINGS ID NAME   gives somebody a mailbox there
 //     mail-service fetch SETTINGS        fetches mail for everybody, all the time. With `once` behind it, it looks once and ends
 use std.files
 use std.http
@@ -22,6 +24,7 @@ use fetch
 use imap
 use jmap
 use mailbox
+use own
 use people
 use senders
 use servers
@@ -260,5 +263,21 @@ fn main() -> ! uses io, net, clock, random, env, fs.read, fs.write, secrets {
             print("done")
         })
     }
-    fail "use: mail-service keys FOLDER, or upgrade, people, serve or fetch SETTINGS, or block or allow SETTINGS ID"
+    if a.len == 2 and what == "prepare" {
+        let s = try settings.read(a[1])
+        try own.prepare(try (try s.own()).or_fail("there is no `own` in the settings"), try s.plan())
+        print("done; start the engine again without its recovery mode")
+        return
+    }
+    if a.len == 4 and what == "mailbox" {
+        let s = try settings.read(a[1])
+        let o = try (try s.own()).or_fail("there is no `own` in the settings")
+        let main_key = try s.main_key()
+        let id = try a[2].parse_int()
+        return postgres.open(try s.database("owner"), fn(db) -> ! {
+            let who = try (try people.by_id(db, main_key, id)).or_fail("there is no person {id}, or they are blocked")
+            print("{who.name} has the mailbox {try own.give(db, o, who, a[3])}")
+        })
+    }
+    fail "use: mail-service keys FOLDER, or upgrade, people, serve or fetch SETTINGS, or block or allow SETTINGS ID, or prepare SETTINGS, or mailbox SETTINGS ID NAME"
 }

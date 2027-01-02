@@ -67,6 +67,10 @@ Three senders whose mail comes from another domain than their website are built 
 
 For this, the running service calls mail servers itself. Before, only `mail-service fetch` did.
 
+## Mail on your own server
+
+Mail can have [mailboxes of its own](OWN-SERVER.md), which the person who runs the server gives out.
+
 ## Setting it up
 
 This needs PostgreSQL 15 or newer, OpenSSL 3, and a program in front that takes care of the encryption.
@@ -101,11 +105,12 @@ This needs PostgreSQL 15 or newer, OpenSSL 3, and a program in front that takes 
 | `fetch.servers` | For a domain, the server that its addresses belong to, as in `{ "example.com": "imap.provider.example" }`. With `:` and a number for another port |
 | `fetch.inside`, `fetch.trust_file` | Allows mail servers in your own network. A certificate of your own |
 | `pictures.websites`, `pictures.off` | For a domain that only sends mail, the website it belongs to, as in `{ "example-mail.com": "https://www.example.com/" }`. `true` for `pictures.off` asks no website at all |
+| `own` | [Mail on your own server](OWN-SERVER.md#setting-it-up) |
 | `identity.scopes`, `identity.trust_file` | Another sign-in service may need `openid profile email` to send a name. A certificate of your own |
 
 The running service does not need the owner's password. Leave that file out where it runs.
 
-**For the one who runs it:** `mail-service people SETTINGS` lists who uses Mail. `mail-service block SETTINGS ID` keeps somebody out at once, and `allow` takes that back.
+**For the one who runs it:** `mail-service people SETTINGS` lists who uses Mail. `mail-service block SETTINGS ID` keeps somebody out at once, and `allow` takes that back. `mail-service mailbox` gives somebody a [mailbox on your own server](OWN-SERVER.md).
 
 **At Identity,** Mail has to be registered as a web app that signs in with a key, with the role `mailUser`, and with that role and the name in its ID token. Identity's list of apps has no such entry yet.
 
@@ -174,6 +179,6 @@ Ten faults were planted on purpose, here and in the web app. Eight were noticed,
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.6 |
+| Internal document revision | rev.7 |
 | External document version | 1.0.0 |
-| Last edited | 2027-01-02T01:46:56+00:00 |
+| Last edited | 2027-01-02T08:32:31+00:00 |

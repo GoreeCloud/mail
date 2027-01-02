@@ -13,12 +13,13 @@ use std.time
 use accounts
 use imap
 use mailbox
+use own
 use people
 use pictures
 use tables
 
 // `every` is how many seconds may pass between two looks into all folders. `inside` allows mail servers in the own network.
-pub struct How { pub every: Int, pub at_once: Int, pub inside: Bool, pub trust: Option[Text], pub reader_host: Text, pub reader_port: Int, pub providers: Map[Text, Text], pub once: Bool, pub pictures: pictures.How }
+pub struct How { pub every: Int, pub at_once: Int, pub inside: Bool, pub trust: Option[Text], pub reader_host: Text, pub reader_port: Int, pub providers: Map[Text, Text], pub once: Bool, pub own: Option[own.Own], pub pictures: pictures.How }
 struct Work { db: postgres.Database, k: mailbox.Keeper, how: How, id: Int, who: Text, since: Int }
 
 const LEASE = 600
@@ -101,10 +102,12 @@ fn said(why: Text) -> Text = if ["can't reach ", "can't trust ", "no safe connec
 fn account(db: postgres.Database, main: sealing.Key, how: How, who: Text, id: Int, person: Int) -> ! uses io, net.connect, clock, random, secrets {
     let me = try (try people.by_id(db, main, person)).or_fail(GONE)
     let a = try (try accounts.open(db, me, id)).or_fail(GONE)
-    let provider = how.providers.get(a.host).otherwise(match a.host { "imap.gmail.com" => "mx.google.com", "imap.googlemail.com" => "mx.google.com", _ => "" })
-    let w = Work { db: db, k: mailbox.Keeper { db: db, me: me, main: main, account: id, reader: mailbox.Reader { host: how.reader_host, port: how.reader_port, provider: provider } }, how: how, id: id, who: who, since: a.since }
+    // Our own server lies in the own network. That counts for this one place, and not for any other that somebody writes down.
+    let ours = match how.own { Some(o) => if o.is_at(a.host, a.port) { Option.Some(o) } else { Option.None }, None => Option.None }
+    let provider = match ours { Some(o) => o.name, None => how.providers.get(a.host).otherwise(match a.host { "imap.gmail.com" => "mx.google.com", "imap.googlemail.com" => "mx.google.com", _ => "" }) }
+    let w = Work { db: db, k: mailbox.Keeper { db: db, me: me, main: main, account: id, reader: mailbox.Reader { host: how.reader_host, port: how.reader_port, provider: provider, ours: match ours { Some(o) => o.domains(), None => [] } } }, how: how, id: id, who: who, since: a.since }
     let start = time.now().ns
-    imap.open(imap.Server { host: a.host, port: a.port, trust: how.trust, inside: how.inside }, a.login, a.password, fn(first) -> ! {
+    imap.open(imap.Server { host: a.host, port: a.port, trust: match ours { Some(o) => if o.trust.is_some() { o.trust } else { how.trust }, None => how.trust }, inside: how.inside or ours.is_some() }, a.login, a.password, fn(first) -> ! {
         var s = first
         if a.first { try count(w, var s) }
         while true {
