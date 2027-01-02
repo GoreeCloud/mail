@@ -11,7 +11,8 @@ const FIRST = embed("tables-1.sql")
 const SECOND = embed("tables-2.sql")
 const THIRD = embed("tables-3.sql")
 const FOURTH = embed("tables-4.sql")
-fn steps() -> List[sql.Query] = [sql.raw(FIRST), sql.raw(SECOND), sql.raw(THIRD), sql.raw(FOURTH)]
+const FIFTH = embed("tables-5.sql")
+fn steps() -> List[sql.Query] = [sql.raw(FIRST), sql.raw(SECOND), sql.raw(THIRD), sql.raw(FOURTH), sql.raw(FIFTH)]
 pub fn upgrade(db: postgres.Database) -> Int! = db.upgrade(steps())
 
 // The service must not be able to look past the rules above, whatever user it was given.
@@ -19,10 +20,10 @@ pub fn check(db: postgres.Database) -> ! {
     let me = try (try db.first("select current_user::text as name, rolsuper or rolbypassrls or rolcreaterole as above from pg_roles where rolname = current_user")).or_fail("the database does not say who this is")
     let owned = try (try db.first("select count(*) as n from pg_class c where c.relnamespace = to_regnamespace({"public"}) and pg_has_role(c.relowner, {"member"})")).or_fail("no count")
     if try me.bool("above") or try owned.int("n") > 0 { fail "`{try me.text("name")}` could look past the rules of the database; the service needs the user `mail_app`, who owns nothing" }
-    let guarded = try (try db.first("select count(*) as n from pg_class c where c.relnamespace = to_regnamespace({"public"}) and c.relname in ({"people"}, {"sessions"}, {"accounts"}, {"folders"}, {"messages"}, {"places"}, {"links"}, {"removed"}) and c.relrowsecurity")).or_fail("no count")
-    if try guarded.int("n") != 8 { fail "the tables are missing or not guarded; run `mail-service upgrade` first" }
+    let guarded = try (try db.first("select count(*) as n from pg_class c where c.relnamespace = to_regnamespace({"public"}) and c.relname in ({"people"}, {"sessions"}, {"accounts"}, {"folders"}, {"messages"}, {"places"}, {"links"}, {"removed"}, {"pictures"}, {"senders"}) and c.relrowsecurity")).or_fail("no count")
+    if try guarded.int("n") != 10 { fail "the tables are missing or not guarded; run `mail-service upgrade` first" }
     // The newest step. Without it, the program and the tables do not fit together.
-    let fits = try (try db.first("select count(*) as n from pg_attribute where attrelid = to_regclass({"public.people"}) and attname = {"guide"} and not attisdropped")).or_fail("no count")
+    let fits = try (try db.first("select count(*) as n from pg_attribute where attrelid = to_regclass({"public.pictures"}) and attname = {"wanted"} and not attisdropped")).or_fail("no count")
     if try fits.int("n") != 1 { fail "the tables are older than this program; run `mail-service upgrade` first" }
 }
 

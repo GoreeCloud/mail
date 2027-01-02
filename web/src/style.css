@@ -29,6 +29,7 @@ a{color:var(--brand)}:focus-visible{outline:3px solid var(--gc-focus-ring);outli
 .pill{flex:none;min-height:44px;padding:0 17px;border-radius:22px;box-shadow:inset 0 0 0 1.5px var(--fld);font-weight:600}.pill:hover{box-shadow:inset 0 0 0 2px var(--brand)}.pill[aria-pressed=true]{background:var(--deep);color:var(--don);box-shadow:none}
 .round{flex:none;width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--ink)}.round:hover{background:var(--sel)}
 .face{flex:none;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-weight:600;line-height:1}
+.photo{position:relative;background:#FFFFFF}.photo img{display:block;width:100%;height:100%;object-fit:cover}.photo::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(19,26,51,.14)}
 .skip{position:absolute;left:16px;top:-80px;z-index:9;padding:12px 20px;border-radius:22px;background:var(--deep);color:var(--don);font-weight:600}.skip:focus{top:16px}
 
 .app{position:relative;height:100%;display:flex;background:var(--bg)}

@@ -15,6 +15,7 @@ use find
 use imap
 use mailbox
 use people
+use senders
 use tables
 
 pub struct Site { pub db: postgres.Database, pub home: Text, pub reader: mailbox.Reader }
@@ -77,7 +78,7 @@ pub fn session(x: Site, me: people.Person) -> json.Json! {
 // One request with several questions.
 struct Said { name: Text, args: json.Json, call: Text }
 fn sorry(kind: Text, detail: Text) -> http.Response = http.reply(400, "application/problem+json", json.write(o([t("type", "urn:ietf:params:jmap:error:" + kind), n("status", 400), t("detail", detail)]), 0))
-pub fn answer(x: Site, me: people.Person, body: Text, trouble: fn(Text)) -> http.Response! uses net.connect, clock {
+pub fn answer(x: Site, me: people.Person, body: Text, trouble: fn(Text)) -> http.Response! uses net.connect, clock, secrets {
     let j = json.parse(body) catch _ { return sorry("notJSON", "This is not JSON.") }
     let using = texts(j.get("using")) catch _ { return sorry("notRequest", "`using` is missing.") }
     let calls = match j.get("methodCalls") { Some(v) => match v { List(l) => l, _ => { return sorry("notRequest", "`methodCalls` has to be a list.") } }, None => { return sorry("notRequest", "`methodCalls` is missing.") } }
@@ -169,7 +170,7 @@ fn Args.number(a: Args, name: Text, otherwise: Int) -> Int! = match a.get(name) 
 fn Args.yes(a: Args, name: Text) -> Bool! = match a.get(name) { Some(v) => match v { Bool(x) => x, _ => { fail WRONG + name } }, None => false }
 fn Args.texts(a: Args, name: Text) -> Option[List[Text]]! = match a.get(name) { Some(v) => Option.Some(texts(Option.Some(v)) catch _ { fail WRONG + name }), None => Option.None }
 
-fn one(x: Site, me: people.Person, name: Text, args: json.Json, using: List[Text]) -> json.Json! uses net.connect, clock {
+fn one(x: Site, me: people.Person, name: Text, args: json.Json, using: List[Text]) -> json.Json! uses net.connect, clock, secrets {
     let a = Args { all: match args { Object(l) => l, _ => [] } }
     if name == "Core/echo" and using.contains(CORE) { return args }
     if not using.contains(MAIL) { fail "unknownMethod|" }
@@ -349,11 +350,11 @@ fn shift(a: Args) -> Int! {
 }
 
 const LISTED = "id blobId threadId mailboxIds keywords size receivedAt messageId inReplyTo references sender from to cc bcc replyTo subject sentAt hasAttachment preview"
-const ADDED = "account trust trustReason code codeExpires codeHeld codeSite trouble isWhole missing isDamaged isNewsletter"
+const ADDED = "account trust trustReason code codeExpires codeHeld codeSite senderPicture trouble isWhole missing isDamaged isNewsletter"
 const INSIDE = "bodyValues textBody htmlBody attachments headers"
 struct Mail { id: Int, turn: Int, account: Int, mark: Text, row: sql.Row, card: json.Json, raw: Text }
 
-fn email_get(x: Site, me: people.Person, id: Text, a: Args) -> json.Json! uses net.connect, clock {
+fn email_get(x: Site, me: people.Person, id: Text, a: Args) -> json.Json! uses net.connect, clock, secrets {
     try a.only(["accountId", "ids", "properties", "bodyProperties", "fetchTextBodyValues", "fetchHTMLBodyValues", "fetchAllBodyValues", "maxBodyValueBytes"])
     let want = (try a.texts("properties")).otherwise(plus(words(LISTED), words(INSIDE).filter(fn(i) = i != "headers")))
     for w in want { if not words(LISTED).contains(w) and not words(ADDED).contains(w) and not words(INSIDE).contains(w) and not (w.starts_with("header:") and w.split(":").len == 2 and w.len > 7) { fail WRONG + "properties" } }
@@ -369,7 +370,10 @@ fn email_get(x: Site, me: people.Person, id: Text, a: Args) -> json.Json! uses n
         // What was sent stays with the database unless somebody opens the message.
         let q = sql.raw("select m.id, m.turn, m.account, m.mark, coalesce(m.thread, -m.id) as thread, m.size, m.whole, m.at::text as at, m.card, m.trouble, case when m.code_until > now() then m.code end as code, case when m.code_until > now() then m.code_until::text end as code_until, (select json_agg(json_build_array(p.folder, p.uid, p.flags, translate(encode(p.words, 'base64'), E'\\n', ''))) from places p where p.message = m.id)::text as places").add(sql.raw(if inside { ", m.raw" } else { "" }))
             .add(sql.query(" from messages m where m.person = {me.id} and m.gone is null and m.account = any (string_to_array({ours}, {","})::bigint[]) and m.id = any (string_to_array({numbers}, {","})::bigint[])"))
-        return Got { state: state(id, which), rows: try d.rows(q) }
+        // Which pictures there are. The app asks for each one by this mark.
+        var drawn: Set[Text] = Set.new()
+        if want.contains("senderPicture") { for s in try d.rows("select s.mark as mark from senders s join pictures p on p.id = s.picture where s.person = {me.id} and p.data is not null") { let new = drawn.add(try s.text("mark")) } }
+        return Got { state: state(id, which), rows: try d.rows(q), drawn: drawn }
     })
     var out: List[json.Json] = []
     var missing: List[Text] = []
@@ -377,7 +381,7 @@ fn email_get(x: Site, me: people.Person, id: Text, a: Args) -> json.Json! uses n
         var there = false
         match hits[i] {
             Some(h) => {
-                for r in found.rows { if try r.int("id") == h.id and try r.int("turn") == h.turn { there = true; out.push(try mail(x, me, r, want, inside, a)) } }
+                for r in found.rows { if try r.int("id") == h.id and try r.int("turn") == h.turn { there = true; out.push(try mail(x, me, r, want, inside, a, found.drawn)) } }
             }
             None => {}
         }
@@ -385,14 +389,14 @@ fn email_get(x: Site, me: people.Person, id: Text, a: Args) -> json.Json! uses n
     }
     return got(id, found.state, out, missing)
 }
-struct Got { state: Text, rows: List[sql.Row] }
+struct Got { state: Text, rows: List[sql.Row], drawn: Set[Text] }
 
 fn person(p: json.Json) -> json.Json = o([maybe("name", role(mailbox.part(p, "name"))), t("email", mailbox.part(p, "address"))])
 fn people_of(card: json.Json, name: Text) -> json.Json = match card.get(name) { Some(v) => match v { List(l) => if l.len == 0 { json.Json.Null } else { json.Json.List(l.map(person)) }, _ => json.Json.Null }, None => json.Json.Null }
 fn some(card: json.Json, name: Text) -> json.Json = match card.get(name) { Some(v) => match v { List(l) => if l.len == 0 { json.Json.Null } else { v }, Text(x) => if x == "" { json.Json.Null } else { v }, _ => v }, None => json.Json.Null }
 fn is_true(card: json.Json, name: Text) -> Bool = card.get(name) == Option.Some(json.Json.Bool(true))
 
-fn mail(x: Site, me: people.Person, r: sql.Row, want: List[Text], inside: Bool, a: Args) -> json.Json! uses net.connect, clock {
+fn mail(x: Site, me: people.Person, r: sql.Row, want: List[Text], inside: Bool, a: Args, drawn: Set[Text]) -> json.Json! uses net.connect, clock, secrets {
     let account = try r.int("account")
     let mark = try r.text("mark")
     let id = email_id(try r.int("id"), try r.int("turn"))
@@ -408,7 +412,7 @@ fn mail(x: Site, me: people.Person, r: sql.Row, want: List[Text], inside: Bool, 
         json.field("messageId", number), json.field("inReplyTo", some(card, "in_reply_to")), json.field("references", some(card, "references")),
         json.field("sender", people_of(card, "sender")), json.field("from", people_of(card, "from")), json.field("to", people_of(card, "to")), json.field("cc", people_of(card, "cc")), json.field("bcc", people_of(card, "bcc")), json.field("replyTo", people_of(card, "reply_to")),
         json.field("subject", some(card, "subject")), json.field("sentAt", some(card, "date")), b("hasAttachment", files), t("preview", mailbox.part(card, "preview")),
-        t("account", "a{account}"), maybe("trust", role(mailbox.part(card, "trust"))), maybe("trustReason", role(mailbox.part(card, "reason"))), maybe("code", code), maybe("codeExpires", (try r.maybe_text("code_until")).map(fn(u) = second(mailbox.rfc(u)))), b("codeHeld", is_true(card, "code_held")), maybe("codeSite", role(mailbox.part(card, "site"))),
+        t("account", "a{account}"), maybe("trust", role(mailbox.part(card, "trust"))), maybe("trustReason", role(mailbox.part(card, "reason"))), maybe("code", code), maybe("codeExpires", (try r.maybe_text("code_until")).map(fn(u) = second(mailbox.rfc(u)))), b("codeHeld", is_true(card, "code_held")), maybe("codeSite", role(mailbox.part(card, "site"))), maybe("senderPicture", if drawn.len == 0 or mailbox.part(card, "website") == "" { Option.None } else { let mark = senders.mark(me, mailbox.part(card, "website")); if drawn.has(mark) { Option.Some(mark) } else { Option.None } }),
         maybe("trouble", try r.maybe_text("trouble")), b("isWhole", try r.bool("whole")), json.field("missing", some(card, "missing")), b("isDamaged", is_true(card, "damaged")), b("isNewsletter", some(card, "list_id") != json.Json.Null)]
     if inside { for f in try opened(x, id, try me.key.open(try r.bytes("raw"), mailbox.about(account, mark, "as it came")), want, a) { all.push(f) } }
     return picked(all, Option.Some(want))

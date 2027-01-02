@@ -7,7 +7,7 @@ def certificates(t):
     def call(*a): subprocess.run(['openssl', *map(str, a)], check=True, capture_output=True, cwd=t)
     for name in ('trusted', 'stranger'):
         call('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', 2, '-subj', f'/CN={name}', '-keyout', f'{name}.key', '-out', f'{name}.pem', '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign')
-        call('req', '-newkey', 'rsa:2048', '-nodes', '-subj', f'/CN={HOST}', '-keyout', f'{name}-server.key', '-out', f'{name}.csr'); (t/f'{name}.ext').write_text(f'subjectAltName=DNS:{HOST}\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n')
+        call('req', '-newkey', 'rsa:2048', '-nodes', '-subj', f'/CN={HOST}', '-keyout', f'{name}-server.key', '-out', f'{name}.csr'); (t/f'{name}.ext').write_text(f'subjectAltName=DNS:{HOST},DNS:localhost\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n')
         call('x509', '-req', '-in', f'{name}.csr', '-CA', f'{name}.pem', '-CAkey', f'{name}.key', '-CAcreateserial', '-days', 2, '-extfile', f'{name}.ext', '-out', f'{name}-server.pem')
 
 def wide(name):
@@ -202,6 +202,29 @@ class MadeUp:
                     if self.odd.random() < .1: say('* OK Still here, "with {5} odd (signs')
                 ok() if not bad else say(f'{tag} NO [SERVERBUG] one is broken')
             else: say(f'{tag} BAD what')
+    def end(self): self.s.close()
+
+class Websites:
+    """Websites that answer what `pages` says: for each path a status, headers and a body, or something to call with the connection."""
+    def __init__(self, certs, port=0):
+        self.pages, self.asked = {}, []; self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); self.tls.load_cert_chain(certs/'trusted-server.pem', certs/'trusted-server.key'); self.s = socket.create_server(('127.0.0.1', port)); self.port = self.s.getsockname()[1]; self.at = f'https://{HOST}:{self.port}'; threading.Thread(target=self.serve, daemon=True).start()
+    def serve(self):
+        while True:
+            try: c, _ = self.s.accept()
+            except OSError: return
+            threading.Thread(target=self.talk, args=(c,), daemon=True).start()
+    def talk(self, c):
+        c.settimeout(20)
+        try:
+            with self.tls.wrap_socket(c, server_side=True) as s:
+                f = s.makefile('rb'); first = f.readline().decode().split(' '); head = {}
+                while (line := f.readline().decode().strip()): k, _, v = line.partition(':'); head[k.lower()] = v.strip()
+                self.asked.append((first[1], head)); a = self.pages.get(first[1], (404, {}, b'no'))
+                if callable(a): return a(s)
+                status, more, body = a; s.sendall(f'HTTP/1.1 {status} x\r\nContent-Length: {len(body)}\r\n'.encode() + b''.join(f'{k}: {v}\r\n'.encode() for k, v in more.items()) + b'\r\n' + body)
+        except (OSError, ValueError, IndexError): pass
+    def page(self, path, head, **more): self.pages[path] = (200, {'Content-Type': 'text/html; charset=utf-8', **more}, f'<!doctype html><html><head><title>x</title>{head}</head><body>hi</body></html>'.encode())
+    def picture(self, path, data, kind='image/png'): self.pages[path] = (200, {'Content-Type': kind}, data)
     def end(self): self.s.close()
 
 class Rude:

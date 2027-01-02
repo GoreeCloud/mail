@@ -22,7 +22,7 @@ The apps talk to one service. It knows who is signed in, keeps the mail accounts
 
 A question that forgets the person finds nothing, instead of everything. **This does not stop somebody who controls the whole program or the server.**
 
-**What the database shows without a key:** how many messages and folders there are, their sizes and times, what each folder is for, whether a message was read, answered or marked, and which messages belong to one conversation. The names and addresses of the people and of their mail accounts are not locked either. It does not show who wrote to them, or about what.
+**What the database shows without a key:** how many messages and folders there are, their sizes and times, what each folder is for, whether a message was read, answered or marked, and which messages belong to one conversation. The names and addresses of the people and of their mail accounts are not locked either. It does not show who wrote to them, or about what. It shows how many websites have a picture here, and whether two people get mail from the same one, but not which one.
 
 ## Fetching mail
 
@@ -40,6 +40,22 @@ A question that forgets the person finds nothing, instead of everything. **This 
 - A code of a proven sender is kept for as long as it works, or for an hour if the message doesn't say, and then removed.
 
 **Proof of a sender** needs the name that the mail provider signs its results with. For Gmail it is built in. For others, write it into `fetch.providers`. Without it, Mail says “not checked”.
+
+## Pictures of senders
+
+When mail of a new sender arrives, `mail-service fetch` asks the website of that domain for its icon, once for everybody here. A newsletter from `news.shop.example` has the icon of `shop.example`.
+
+- **Only for a proven sender,** and not because of spam. A website that is asked could learn that somebody is there.
+- **No provider of mail for everybody,** such as Gmail. Its logo says nothing about the person who wrote, so they have a letter.
+- **The website learns nothing about a reader.** The question comes from the server, without cookies and without a name. Opening a message asks nobody. But a sender with a domain of its own for each receiver could learn that its first message arrived.
+- **A page may only lead to itself.** Otherwise somebody could lead `bank-alerts.example` to the real bank and get its picture.
+- **Nothing is passed on as it came.** [The program that is locked in](READER.md#pictures) draws each picture again, 128 pixels wide. SVG is left out for now.
+- **Only encrypted,** never in the network of the server itself unless `fetch.inside` allows it, with limits for size, time and the number of steps.
+- A picture is renewed after 30 days. A website without one is asked again after 7 days, and one that is away after an hour, then more rarely. A picture goes when nobody has mail from there any more.
+
+**A picture proves nothing by itself.** Anybody can put a copied icon on a website of their own and send proven mail from there. What counts is the address that stands in the message.
+
+Three senders whose mail comes from another domain than their website are built in: Facebook, Meta and Reddit. More can be added with `pictures.websites`.
 
 ## Adding an account
 
@@ -84,6 +100,7 @@ This needs PostgreSQL 15 or newer, OpenSSL 3, and a program in front that takes 
 | `fetch.providers` | For each mail server, the name that it signs its results with, as in `{ "imap.example.com": "mx.example.com" }` |
 | `fetch.servers` | For a domain, the server that its addresses belong to, as in `{ "example.com": "imap.provider.example" }`. With `:` and a number for another port |
 | `fetch.inside`, `fetch.trust_file` | Allows mail servers in your own network. A certificate of your own |
+| `pictures.websites`, `pictures.off` | For a domain that only sends mail, the website it belongs to, as in `{ "example-mail.com": "https://www.example.com/" }`. `true` for `pictures.off` asks no website at all |
 | `identity.scopes`, `identity.trust_file` | Another sign-in service may need `openid profile email` to send a name. A certificate of your own |
 
 The running service does not need the owner's password. Leave that file out where it runs.
@@ -101,6 +118,7 @@ The running service does not need the owner's password. Leave that file out wher
 | `POST /api/servers` | What an `address` needs: `password` with a server, `google`, `microsoft` or `unknown` |
 | `GET /api/accounts`, `POST /api/accounts`, `DELETE /api/accounts/ID` | The mail accounts. A password goes in and never comes out. `trouble` says what is wrong: `password`, `server`, `certificate`, `inside` or `mail`. With `try`, the same words come back as `refused_password` and so on. `total` and `here` say how far the first look is |
 | `POST /api/accounts/ID/password` | A new password, after it was changed at the provider |
+| `GET /api/picture/MARK` | The picture of a sender, as PNG. The mark comes with each message and is another one for each person |
 | `GET /api/sessions`, `DELETE /api/sessions/ID` | Where somebody is signed in |
 | `GET /health` | `ok` if the database answers |
 
@@ -130,7 +148,14 @@ Eight faults were planted on purpose. Seven were noticed, one of them only after
 
 Ten faults were planted on purpose, such as a folder that counts as done while a message is missing. All ten were noticed, one of them only after a test was added. Six more were planted in what adding an account brought. Five were noticed, and the database stopped the sixth, which wrote the step of one person to everybody. The same assistant wrote the service and the tests, so this is not an independent check.
 
+`tests/pictures.py` goes the whole way of a picture, from a made-up website to the app: 40 checks, none failed. Some of its websites lead elsewhere, in a circle, never end, never answer, or hand out something else than a picture. The log and the database named none of them.
+
+Ten faults were planted on purpose, here and in the web app. Eight were noticed, two of them only after a test was repaired that had passed for the wrong reason. The other two were stopped by a second protection: the database showed no picture of somebody else's sender, and an address without encryption was asked with it anyway.
+
 ## Limits
+
+- **No real website was asked yet** for its picture, only made-up ones.
+- If spam is moved to the inbox, its sender gets a picture only with the next message.
 
 - Only tested on Linux with x86-64.
 - It answers 200 connections at a time.
@@ -147,6 +172,6 @@ Ten faults were planted on purpose, such as a folder that counts as done while a
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 1.0.0 |
-| Last edited | 2027-01-01T22:44:22+00:00 |
+| Last edited | 2027-01-02T01:46:56+00:00 |

@@ -1,0 +1,146 @@
+// Fetches pictures of senders: the icon of their website. SPDX-License-Identifier: Apache-2.0
+//
+// It happens when mail arrives and not when somebody opens it, once for a whole website and for everybody here, so a website learns
+// nothing about who reads what. Every answer is hostile: a page and a picture are only read by the program that is locked in, and
+// what it gives back is a picture that it has drawn itself. Nothing about it enters a log.
+use std.http
+use std.json
+use std.postgres
+use std.sealing
+use std.sql
+use std.tasks
+use mail_engine.sender
+use mailbox
+use senders
+
+// `websites` connects domains that only send mail with the website they belong to. `inside` allows websites in the own network.
+pub struct How { pub on: Bool, pub websites: Map[Text, Text], pub trust: Option[Text], pub inside: Bool, pub reader: mailbox.Reader }
+enum Found { Picture(Text), Nothing, Away }
+struct Got { url: Text, status: Int, kind: Text, body: Text }
+
+const LEASE = 180
+// All of one website, and one answer of it, in thousandths of a second.
+const WHOLE = 60000
+const ANSWER = 10000
+const PAGE = 3000000
+const PICTURE = 2000000
+const HOPS = 5
+const TRIES = 8
+
+// Companies that send from another domain than their website. Each was checked by hand.
+fn known(domain: Text) -> Text = match domain {
+    // Both are on the list of Meta.
+    "facebookmail.com" => "facebook.com"
+    "metamail.com" => "meta.com"
+    "redditmail.com" => "reddit.com"
+    _ => domain
+}
+
+// Takes care of the one that is next. Gives false if none is due.
+pub fn one(db: postgres.Database, main: sealing.Key, how: How) -> Bool! uses net.connect, clock, random {
+    let r = match try db.first("select id, mark, website from claim_picture({LEASE})") { Some(r) => r, None => { return false } }
+    let id = try r.int("id")
+    let mark = try r.text("mark")
+    let domain = try main.open(try r.bytes("website"), senders.about_name(mark))
+    let found = tasks.within(WHOLE, fn() = look(how, domain)) catch why { if not tasks.wanted() { fail why }; Found.Away }
+    let what = match found { Picture(p) => "found", Nothing => "none", Away => "away" }
+    let data = match found { Picture(p) => sql.bytes(try main.seal(p, senders.about_picture(mark))), _ => sql.Value.Null }
+    let done = try db.first("select keep_picture({id}, {what}, {data})")
+    return true
+}
+
+fn look(how: How, domain: Text) -> Found! uses net.connect, clock {
+    let named = how.websites.get(domain)
+    let start = named.otherwise("https://{known(domain)}/")
+    // A website may only lead to itself. Otherwise somebody could prove `bank-alerts.example`, lead it to the real bank, and get its picture.
+    let own = host(start)
+    // Some websites only answer with the three letters.
+    let page = match ask(how, start, PAGE, own) {
+        Some(p) => p, None => {
+            if named.is_some() { return Found.Away }
+            match ask(how, "https://www.{known(domain)}/", PAGE, own) { Some(p) => p, None => { return Found.Away } }
+        }
+    }
+    var places: List[Text] = []
+    if page.status == 200 and page.kind.contains("html") {
+        let j = try json.parse(try how.reader.question("icons {page.body.len}\n", page.body))
+        let base = match resolve(page.url, mailbox.part(j, "base")) { Some(b) => b, None => page.url }
+        match j.get("icons") { Some(v) => match v { List(l) => for i in l { match i { Text(t) => match resolve(base, t) { Some(u) => { if not places.contains(u) { places.push(u) } }, None => {} }, _ => {} } }, _ => {} }, None => {} }
+    }
+    // Where icons are if nobody says where.
+    for t in ["/apple-touch-icon.png", "/favicon.ico"] { match resolve(page.url, t) { Some(u) => { if not places.contains(u) { places.push(u) } }, None => {} } }
+    var tries = 0
+    for u in places {
+        if tries == TRIES { break }
+        tries += 1
+        match ask(how, u, PICTURE, "") {
+            Some(g) => {
+                if g.status != 200 or g.body == "" or g.kind.contains("html") { continue }
+                let all = try how.reader.question("picture {g.body.len}\n", g.body)
+                let end = all.find("\n")
+                if all.starts_with("ok ") and end > 0 and all.slice(0, end) == "ok {all.len - end - 1}" { return Found.Picture(all.slice(end + 1, all.len)) }
+                // That program is away, and not the picture.
+                if not all.starts_with("no ") or all.starts_with("no unavailable") { return Found.Away }
+            }
+            None => {}
+        }
+    }
+    return Found.Nothing
+}
+fn host(url: Text) -> Text { let parts = url.split("/"); return if parts.len < 3 { "" } else { parts[2].split("?")[0].split(":")[0] } }
+// None if nobody answers, or not in a way that Mail accepts. It carries nothing that could recognize anybody. `own` is the domain that
+// it must not leave, or "".
+fn ask(how: How, url: Text, most: Int, own: Text) -> Option[Got] uses net.connect, clock {
+    var at = url
+    for i in 0..HOPS {
+        // Another number than usual is no website of a company.
+        if not at.starts_with("https://") or at.split("/")[2].contains(":") and not how.inside { return Option.None }
+        if own != "" and not sender.within(host(at), own) { return Option.None }
+        var q = http.ask("GET", at).with_header("User-Agent", "GoreeCloud-Mail (+https://github.com/GoreeCloud/mail)")
+        q.limit = ANSWER
+        q.most = most
+        match how.trust { Some(pem) => { q = q.trusting(pem) }, None => {} }
+        if not how.inside { q = q.outside_only() }
+        let r = q.send() catch why { return Option.None }
+        if r.status < 300 or r.status > 399 { return Option.Some(Got { url: at, status: r.status, kind: r.header("Content-Type").otherwise(""), body: r.body }) }
+        at = match resolve(at, r.header("Location").otherwise("")) { Some(u) => u, None => { return Option.None } }
+    }
+    return Option.None
+}
+
+// The whole address of what a page names, as in RFC 3986, 5.2. An address without encryption is asked with it.
+pub fn resolve(base: Text, href: Text) -> Option[Text] {
+    let t = href.split("#")[0].trim()
+    if t == "" { return Option.None }
+    let parts = base.split("/")
+    if parts.len < 3 { return Option.None }
+    let origin = "https://" + parts[2].split("?")[0]
+    let colon = t.find(":")
+    let slash = t.find("/")
+    if t.starts_with("//") { return Option.Some("https:" + t) }
+    if colon > 0 and (slash < 0 or colon < slash) and t.find("?") != 0 {
+        let scheme = t.slice(0, colon)
+        let after = t.slice(colon + 1, t.len)
+        return if (scheme == "https" or scheme == "http") and after.starts_with("//") { Option.Some("https:" + after) } else { Option.None }
+    }
+    let path = base.slice(parts[0].len + parts[2].len + 2, base.len).split("?")[0]
+    let query = t.find("?")
+    let way = if query < 0 { t } else { t.slice(0, query) }
+    let rest = if query < 0 { "" } else { t.slice(query, t.len) }
+    if way == "" { return Option.Some(origin + (if path == "" { "/" } else { path }) + rest) }
+    var whole: List[Text] = []
+    if not way.starts_with("/") {
+        // The last piece is the page itself.
+        let all = path.split("/")
+        for i in 0..all.len { if i < all.len - 1 { whole.push(all[i]) } }
+    }
+    for p in way.split("/") { whole.push(p) }
+    var out: List[Text] = []
+    for i in 0..whole.len {
+        let p = whole[i]
+        let last = i == whole.len - 1
+        if p == ".." and out.len > 0 { let gone = out.pop() }
+        if p == ".." or p == "." or p == "" { if last { out.push("") } } else { out.push(p) }
+    }
+    return Option.Some(origin + "/" + out.join("/") + rest)
+}

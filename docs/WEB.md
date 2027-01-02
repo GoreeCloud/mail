@@ -8,6 +8,7 @@ Mail in a browser, on a computer, a tablet and a phone. It can be installed like
 
 - **The inbox of all accounts together,** or of one. The newest message comes first, and a conversation is one line.
 - **Codes in the list.** One tap copies a sign-in code, and the message stays closed. The time that is left stands beside it. A code of a sender who is not proven is held back.
+- **Pictures of senders,** from [their websites](SERVICE.md#pictures-of-senders). Without one there is a letter, and a gray shield if the sender is not proven. Spam has letters only. Under “Look”, somebody can choose letters for everybody.
 - **Conversations.** Older messages fold to one line each. What was quoted is folded away.
 - **Folders** inside each other, starred messages, drafts, sent mail, archive, spam and trash.
 - **Search,** with the words marked. It takes the words of the [filters](ORGANIZING.md), such as `from:maya is:unread`, and buttons that write them.
@@ -67,7 +68,7 @@ It asks nobody but the service for anything. Its fonts are part of it.
 
 ## Results, January 1, 2027
 
-`tests/web.py` uses the app in a real browser, with the real service, a real PostgreSQL and made-up mail: 145 checks, none failed.
+`tests/web.py` uses the app in a real browser, with the real service, a real PostgreSQL and made-up mail: 151 checks, none failed.
 
 | Test | Result |
 | --- | --- |
@@ -76,7 +77,7 @@ It asks nobody but the service for anything. Its fonts are part of it.
 | 3,000 random messages made of rubbish | Only harmless pieces left, also when a browser reads them again |
 | Every screen on a phone, a small phone and a tablet, light and dark | Everything fits, has a name for screen readers and enough contrast |
 | Somebody new on a computer, a tablet and two phones | They get from the sign-in to their first code. A wrong password keeps nothing, no button covers what is wrong, and no tip covers what it points at |
-| Signed out from elsewhere | The mail is gone from the page within seconds |
+| Signed out from elsewhere | The mail and the pictures are gone from the page within seconds |
 
 **The test found faults, which are repaired:** a message that is 200,000 boxes deep stopped the browser for two minutes, Mail noticed a lost connection far too late, marked words were too pale in the dark, and a new version was not offered in the first window.
 
@@ -90,7 +91,7 @@ The same assistant wrote the app and the tests, so this is not an independent ch
 - Opening a message does not mark it as read, because nothing at the provider is changed yet.
 - **Gmail and Outlook.com can’t be added yet.** Mail says so, and asks for no password.
 - The name and color of an account can’t be changed later.
-- Pictures of senders are missing. A letter stands there, or a gray shield for a sender who is not proven.
+- **Pictures of senders** are icons of websites only. “Only my contacts” is missing in the choice, because there are no contacts yet. “Letters only” hides the pictures in this browser. The server still fetches them, unless the one who runs it [turns that off](SERVICE.md#setting-it-up).
 - The browser keeps a copied code until something else is copied. A page may not clear it safely.
 - Tried with Chromium only, not with Firefox or Safari, and not on a real phone.
 - 20 windows of one person hear about news at once. The others ask once a minute.
@@ -99,6 +100,6 @@ The same assistant wrote the app and the tests, so this is not an independent ch
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 |
-| Last edited | 2027-01-01T22:44:22+00:00 |
+| Last edited | 2027-01-02T01:46:56+00:00 |

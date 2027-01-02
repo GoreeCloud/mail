@@ -15,6 +15,7 @@ There is a web app for reading, but no release yet, and nothing is installed any
 | Web app for reading | Development. The inbox of all accounts, conversations, folders, search, settings, light and dark, from a phone to a computer. Can be installed, and opens without a connection, but then shows no mail. Tried with Chromium and made-up mail only | [The web app](WEB.md), `tests/web.py` |
 | Setup and tips | Development. Adding an account whose server Mail finds by itself, a color and a start date for it, the look beside a live view, and tips at the real buttons. Goes on where somebody stopped. Not for Gmail and Outlook.com yet, and not tried with a real provider or a screen reader | [The first start](WEB.md#the-first-start), `tests/web.py`, `tests/service.py`, `tests/fetch.py` |
 | Codes to copy from the list | Development. One tap, and the message stays closed. Held back if the sender is not proven | The same |
+| Pictures of senders | Development. The icon of the sender's website, only if the sender is proven and it is no spam. Fetched by the server, drawn again and kept. Tried with made-up websites only. Logos with a certificate, contacts and own pictures are missing | [The service](SERVICE.md#pictures-of-senders), `tests/pictures.py`, `tests/web.py` |
 | Showing a hostile message safely | Development. A cleaner, a frame without programs and the rules of the page, each tested alone | The same |
 | Codes and sender proof for fetched mail | Development. A code is locked, offered only for a proven sender, and removed when it is over | [The service](SERVICE.md#fetching-mail), `tests/fetch.py` |
 | Reading a hostile message safely | Development. Each message is read in a locked process of its own, with fixed limits | [Reading a message](READER.md), `tests/reader.py` |
@@ -26,6 +27,6 @@ A feature is listed here only when a test drives it, with the version, platform 
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.12 |
+| Internal document revision | rev.13 |
 | External document version | 1.0.0 |
-| Last edited | 2027-01-01T22:44:22+00:00 |
+| Last edited | 2027-01-02T01:46:56+00:00 |

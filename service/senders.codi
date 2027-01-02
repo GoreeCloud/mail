@@ -1,0 +1,23 @@
+// Whose picture somebody may see. SPDX-License-Identifier: Apache-2.0
+use std.hash
+use std.json
+use std.sealing
+use mail_engine.sender
+use people
+
+// Anybody can have an address there, so the picture of the provider says nothing about the person.
+const PROVIDERS = "gmail.com googlemail.com msn.com icloud.com me.com mac.com aol.com ymail.com rocketmail.com mail.com email.com web.de t-online.de freenet.de posteo.de mailbox.org proton.me protonmail.com protonmail.ch pm.me tuta.com tutanota.com tuta.io tutamail.com fastmail.com fastmail.fm hey.com zoho.com zohomail.com yandex.com yandex.ru mail.ru inbox.ru list.ru bk.ru qq.com foxmail.com 163.com 126.com naver.com daum.net comcast.net verizon.net att.net sbcglobal.net bellsouth.net cox.net charter.net spectrum.net earthlink.net frontier.com optonline.net windstream.net juno.com orange.fr wanadoo.fr free.fr laposte.net sfr.fr libero.it virgilio.it tiscali.it btinternet.com sky.com virginmedia.com talktalk.net bigpond.com optusnet.com.au shaw.ca rogers.com sympatico.ca telus.net"
+// These have one for many countries, such as `yahoo.co.uk`.
+const EVERYWHERE = "yahoo hotmail outlook live gmx"
+
+// The website of a proven sender, or "" if there is none that would say who wrote. `home` was read from the one sender of the message.
+// `site` is what the check of the sender says. They have to agree, so that no message shows one sender and proves another.
+pub fn website(home: Text, trust: Text, site: Text) -> Text {
+    if trust != "proven" or not sender.is_domain(home) or not sender.within(site, home) { return "" }
+    return if PROVIDERS.split(" ").contains(home) or EVERYWHERE.split(" ").contains(home.split(".")[0]) { "" } else { home }
+}
+// Nobody without the key can check whether somebody gets mail from a certain website.
+pub fn mark(me: people.Person, website: Text) -> Text uses secrets = hash.sha256("mail, mark of a sender\n" + expose(me.key.text()) + "\n" + website)
+pub fn shared_mark(main: sealing.Key, website: Text) -> Text uses secrets = hash.sha256("mail, mark of a website\n" + expose(main.text()) + "\n" + website)
+pub fn about_name(mark: Text) -> Text = "website {mark}"
+pub fn about_picture(mark: Text) -> Text = "picture of website {mark}"

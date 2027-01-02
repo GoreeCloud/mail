@@ -1,8 +1,8 @@
 // What somebody likes. It stays in this browser and says nothing about any mail. SPDX-License-Identifier: Apache-2.0
 import { useSyncExternalStore } from 'react';
 
-export interface Prefs { theme: 'auto' | 'light' | 'dark'; space: 'comfortable' | 'compact' | 'tight'; text: 'normal' | 'large' | 'larger' | 'small'; glass: boolean; codes: boolean; threads: boolean; keys: boolean }
-const usual: Prefs = { theme: 'auto', space: 'comfortable', text: 'normal', glass: true, codes: true, threads: true, keys: true };
+export interface Prefs { theme: 'auto' | 'light' | 'dark'; space: 'comfortable' | 'compact' | 'tight'; text: 'normal' | 'large' | 'larger' | 'small'; glass: boolean; codes: boolean; threads: boolean; keys: boolean; pictures: 'all' | 'letters' }
+const usual: Prefs = { theme: 'auto', space: 'comfortable', text: 'normal', glass: true, codes: true, threads: true, keys: true, pictures: 'all' };
 const KEY = 'mail.prefs';
 
 function read(): Prefs {

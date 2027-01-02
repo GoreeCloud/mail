@@ -31,6 +31,7 @@ With the capability `urn:goreecloud:mail`:
 
 - **Codes:** `code`, `codeExpires`, `codeSite` and `codeHeld`. The filter `hasCode` finds the codes that work now.
 - **Proof of the sender:** `trust` and `trustReason`.
+- **Picture of the sender:** `senderPicture` is a mark for `GET /api/picture/MARK`, or nothing if there is none. An app hears about a picture that comes later. It should not show one for spam.
 - **Search as people type it:** the filter `sentence` takes the words of the [filters](ORGANIZING.md), such as `from:maya is:unread newer_than:7d`. So a search and a filter find the same. `clock` says how many minutes the reader's clock is before UTC.
 - **What is missing:** `isWhole`, `missing`, `isDamaged` and `trouble`, so an app never shows half a message as a whole one.
 
@@ -84,6 +85,6 @@ The same assistant wrote the service and the tests, so this is not an independen
 | Document control | Value |
 | --- | --- |
 | Status | Development |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-28T02:24:08+00:00 |
+| Last edited | 2027-01-02T01:46:56+00:00 |

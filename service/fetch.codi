@@ -14,10 +14,11 @@ use accounts
 use imap
 use mailbox
 use people
+use pictures
 use tables
 
 // `every` is how many seconds may pass between two looks into all folders. `inside` allows mail servers in the own network.
-pub struct How { pub every: Int, pub at_once: Int, pub inside: Bool, pub trust: Option[Text], pub reader_host: Text, pub reader_port: Int, pub providers: Map[Text, Text], pub once: Bool }
+pub struct How { pub every: Int, pub at_once: Int, pub inside: Bool, pub trust: Option[Text], pub reader_host: Text, pub reader_port: Int, pub providers: Map[Text, Text], pub once: Bool, pub pictures: pictures.How }
 struct Work { db: postgres.Database, k: mailbox.Keeper, how: How, id: Int, who: Text, since: Int }
 
 const LEASE = 600
@@ -28,22 +29,31 @@ const GONE = "somebody else took over this account, or it was removed"
 
 pub fn run(db: postgres.Database, main: sealing.Key, how: How) -> ! uses io, net.connect, clock, random, secrets {
     let free = try db.first("select free_accounts()")
-    // The first one only forgets codes.
+    // The first one only forgets codes, and the next ones fetch pictures of senders.
     var workers = [-1]
+    if how.pictures.on and not how.once { for i in 0..PAINTERS { workers.push(-2 - i) } }
     for i in 0..how.at_once { workers.push(i) }
     print("fetching for {how.at_once} accounts at once")
     // When the next question for work is due, so that a hundred idle workers ask as often as one.
     try tasks.share(0, fn(turn) -> ! {
-        let done = try tasks.map_at_most(how.at_once + 1, workers, fn(w) -> Bool! {
-            if w < 0 { if not how.once { try forget(db) } } else { try work(db, main, how, turn) }
+        let done = try tasks.map_at_most(workers.len, workers, fn(w) -> Bool! {
+            if w == -1 { if not how.once { try forget(db) } } else if w < -1 { try paint(db, main, how) } else { try work(db, main, how, turn) }
             return true
         })
     })
+    if how.once and how.pictures.on { while try pictures.one(db, main, how.pictures) {} }
+}
+const PAINTERS = 3
+fn paint(db: postgres.Database, main: sealing.Key, how: How) -> ! uses net.connect, clock, random {
+    while true {
+        let more = pictures.one(db, main, how.pictures) catch why { if not tasks.wanted() { fail why }; false }
+        if not more { try tasks.sleep(2000) }
+    }
 }
 // Codes don't stay longer than they work.
 fn forget(db: postgres.Database) -> ! uses clock {
     while true {
-        let done = tasks.alone(fn() = db.first("select forget_codes()")) catch why { Option.None }
+        let done = tasks.alone(fn() = db.first("select forget_codes(), forget_pictures()")) catch why { Option.None }
         try tasks.sleep(60000)
     }
 }
@@ -92,7 +102,7 @@ fn account(db: postgres.Database, main: sealing.Key, how: How, who: Text, id: In
     let me = try (try people.by_id(db, main, person)).or_fail(GONE)
     let a = try (try accounts.open(db, me, id)).or_fail(GONE)
     let provider = how.providers.get(a.host).otherwise(match a.host { "imap.gmail.com" => "mx.google.com", "imap.googlemail.com" => "mx.google.com", _ => "" })
-    let w = Work { db: db, k: mailbox.Keeper { db: db, me: me, account: id, reader: mailbox.Reader { host: how.reader_host, port: how.reader_port, provider: provider } }, how: how, id: id, who: who, since: a.since }
+    let w = Work { db: db, k: mailbox.Keeper { db: db, me: me, main: main, account: id, reader: mailbox.Reader { host: how.reader_host, port: how.reader_port, provider: provider } }, how: how, id: id, who: who, since: a.since }
     let start = time.now().ns
     imap.open(imap.Server { host: a.host, port: a.port, trust: how.trust, inside: how.inside }, a.login, a.password, fn(first) -> ! {
         var s = first

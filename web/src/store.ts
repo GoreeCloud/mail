@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import * as api from './api';
 import type { Account, Box, Kind, Mail, Me, Whole } from './api';
+import { forget } from './pictures';
 import { prefs } from './prefs';
 
 export type Place = { kind: 'inbox' | 'codes' | 'starred' | 'drafts' | 'sent' | 'archive' | 'junk' | 'trash' } | { folder: string } | { words: string };
@@ -43,6 +44,7 @@ function failed(e: unknown): string {
 }
 export function leave(why: string): void {
   stop();
+  forget();
   set({ ...empty, phase: 'door', why });
 }
 

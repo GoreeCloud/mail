@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Mail, Person } from './api';
 import { Icon } from './icons';
+import { usePicture } from './pictures';
+import { usePrefs } from './prefs';
 import { called, color, halves, left, letter } from './words';
 
 // The time, for everything that counts down. It rests while nobody looks.
@@ -10,8 +12,11 @@ export function useNow(every: number): number {
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) set(Date.now()); }, every); return () => clearInterval(t); }, [every]);
   return now;
 }
-export function Face({ who, trust, size }: { who?: Person | null; trust?: Mail['trust']; size: number }) {
+// A picture only ever comes with a proven sender. Everybody else has a letter, or a shield as a warning.
+export function Face({ who, trust, picture, size }: { who?: Person | null; trust?: Mail['trust']; picture?: string | null; size: number }) {
+  const on = usePrefs().pictures === 'all' && trust === 'proven', url = usePicture(on ? picture : null);
   if (trust === 'failed' || trust === 'unproven') return <span className="face shield" style={{ width: size, height: size }} aria-hidden="true"><svg width={size} height={size} viewBox="0 0 48 48"><rect width="48" height="48" fill="#6A7394" /><path d="M24 11.500l10 3.800v7.200c0 6.500-4.300 10.500-10 12.500-5.700-2-10-6-10-12.500v-7.200zM24 18v7M24 29.500v.2" fill="none" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>;
+  if (url) return <span className="face photo" style={{ width: size, height: size }} aria-hidden="true"><img src={url} alt="" width={size} height={size} /></span>;
   return <span className="face" style={{ width: size, height: size, background: color(who), fontSize: size * 0.42 }} aria-hidden="true">{letter(who)}</span>;
 }
 

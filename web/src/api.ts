@@ -11,12 +11,12 @@ export interface Box { id: string; name: string; parentId: string | null; kind: 
 export type Kind = 'inbox' | 'drafts' | 'sent' | 'archive' | 'junk' | 'trash' | 'all' | 'flagged';
 export interface Mail {
   id: string; threadId: string; mailboxIds: Record<string, true>; keywords: Record<string, true>; receivedAt: string; from: Person[] | null; to: Person[] | null; subject: string | null; preview: string; hasAttachment: boolean;
-  account: string; trust: 'proven' | 'unproven' | 'failed' | 'unchecked' | null; code: string | null; codeExpires: string | null; codeHeld: boolean; codeSite: string | null; isNewsletter: boolean; trouble: string | null;
+  account: string; trust: 'proven' | 'unproven' | 'failed' | 'unchecked' | null; code: string | null; codeExpires: string | null; codeHeld: boolean; codeSite: string | null; senderPicture: string | null; isNewsletter: boolean; trouble: string | null;
 }
 export interface Part { partId: string; blobId: string | null; size: number; name: string | null; type: string; disposition: string | null; cid: string | null }
 export interface Whole extends Mail { cc: Person[] | null; trustReason: string | null; isWhole: boolean; missing: string[] | null; isDamaged: boolean; attachments: Part[]; bodyValues: Record<string, { value: string; isTruncated: boolean }> }
 
-export const CARD = ['id', 'threadId', 'mailboxIds', 'keywords', 'receivedAt', 'from', 'to', 'subject', 'preview', 'hasAttachment', 'account', 'trust', 'code', 'codeExpires', 'codeHeld', 'codeSite', 'isNewsletter', 'trouble'];
+export const CARD = ['id', 'threadId', 'mailboxIds', 'keywords', 'receivedAt', 'from', 'to', 'subject', 'preview', 'hasAttachment', 'account', 'trust', 'code', 'codeExpires', 'codeHeld', 'codeSite', 'senderPicture', 'isNewsletter', 'trouble'];
 export const WHOLE = [...CARD, 'cc', 'trustReason', 'isWhole', 'missing', 'isDamaged', 'attachments', 'bodyValues'];
 
 export class Away extends Error { constructor() { super('no connection'); } }
@@ -51,6 +51,8 @@ export const sessions = () => read<Session[]>('/api/sessions');
 export const endSession = (id: string) => read(`/api/sessions/${encodeURIComponent(id)}`, 'DELETE');
 export const file = (blob: string, name: string) => `/api/blob/all/${encodeURIComponent(blob)}?name=${encodeURIComponent(name)}`;
 export async function bytes(blob: string): Promise<ArrayBuffer> { const r = await send(`/api/blob/all/${encodeURIComponent(blob)}`); if (!r.ok) throw new Refused(`status ${r.status}`); return r.arrayBuffer(); }
+
+export async function picture(mark: string): Promise<Blob> { const r = await send(`/api/picture/${encodeURIComponent(mark)}`); if (!r.ok || r.headers.get('Content-Type') !== 'image/png') throw new Refused(`status ${r.status}`); return r.blob(); }
 
 export type Ask = [name: string, args: Record<string, unknown>];
 export async function jmap(...asks: Ask[]): Promise<Record<string, any>[]> {

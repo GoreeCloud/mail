@@ -26,7 +26,7 @@ jobs:
         with:
           persist-credentials: false
           repository: GoreeCloud/codi
-          ref: eb1b6fed647d3bf516e88cdc8a5241828b5206eb
+          ref: fb939972491387ba3981b948741e4c55861c2618
           path: codi
       - run: sudo apt-get update && sudo apt-get install -y clang lld
       - run: cargo build --release --locked
@@ -63,7 +63,7 @@ jobs:
         with:
           persist-credentials: false
           repository: GoreeCloud/codi
-          ref: eb1b6fed647d3bf516e88cdc8a5241828b5206eb
+          ref: fb939972491387ba3981b948741e4c55861c2618
           path: codi
       - run: sudo apt-get update && sudo apt-get install -y clang postgresql dovecot-imapd && sudo systemctl disable --now dovecot
       - run: cargo build --release --locked
@@ -81,6 +81,10 @@ jobs:
       # The web app, in a real browser.
       - run: npm ci --ignore-scripts && npm audit --audit-level=high && npm run check && npm run build
         working-directory: web
+      # Pictures of senders, from made-up websites. One of them needs the usual number for websites, 443.
+      - run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443 && python3 tests/pictures.py codi reader/target/release/mail-reader
+        env:
+          MAIL_SERVICE: ${{ runner.temp }}/mail-service
       - run: python3 -m venv "$RUNNER_TEMP/browser" && "$RUNNER_TEMP/browser/bin/pip" install --quiet playwright==1.63.0 && "$RUNNER_TEMP/browser/bin/playwright" install --with-deps chromium
       - run: '"$RUNNER_TEMP/browser/bin/python" tests/web.py codi reader/target/release/mail-reader'
         env:

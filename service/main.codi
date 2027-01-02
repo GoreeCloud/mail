@@ -23,6 +23,7 @@ use imap
 use jmap
 use mailbox
 use people
+use senders
 use servers
 use settings
 use tables
@@ -120,6 +121,11 @@ fn api(x: Parts, r: http.Request) -> http.Response! uses net.connect, clock, ran
     if what == "blob" and parts.len == 5 and r.method == "GET" {
         // As a file, and never as something that a browser would show.
         return match try jmap.blob(x.mail, me, parts[3], parts[4]) { Some(raw) => http.reply(200, "application/octet-stream", raw).with_header("Content-Disposition", "attachment"), None => say("not_there", 404) }
+    }
+    if what == "picture" and parts.len == 4 and r.method == "GET" {
+        // The name is a mark that only this person has, so no log on the way learns who wrote.
+        let p = match try tables.for_person(x.db, me.id, fn(t) = t.first("select p.mark as mark, p.data as data from senders s join pictures p on p.id = s.picture where s.person = {me.id} and s.mark = {parts[3]} and p.data is not null limit 1")) { Some(p) => p, None => { return say("not_there", 404) } }
+        return http.reply(200, "image/png", try x.main.open(try p.bytes("data"), senders.about_picture(try p.text("mark"))))
     }
     if parts.len == 4 and r.method == "DELETE" {
         if what == "accounts" {
