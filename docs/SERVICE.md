@@ -150,11 +150,13 @@ Ten faults were planted on purpose, such as a folder that counts as done while a
 
 `tests/pictures.py` goes the whole way of a picture, from a made-up website to the app: 40 checks, none failed. Some of its websites lead elsewhere, in a circle, never end, never answer, or hand out something else than a picture. The log and the database named none of them.
 
+Once, by hand, the same program also asked the websites of 15 well-known senders, such as Facebook, Instagram, Amazon and DHL. 14 gave their icon, and each was the right one or its usual sign. LinkedIn turned it away. No real mail was part of that.
+
 Ten faults were planted on purpose, here and in the web app. Eight were noticed, two of them only after a test was repaired that had passed for the wrong reason. The other two were stopped by a second protection: the database showed no picture of somebody else's sender, and an address without encryption was asked with it anyway.
 
 ## Limits
 
-- **No real website was asked yet** for its picture, only made-up ones.
+- Some companies turn away every program, so their senders keep a letter.
 - If spam is moved to the inbox, its sender gets a picture only with the next message.
 
 - Only tested on Linux with x86-64.
