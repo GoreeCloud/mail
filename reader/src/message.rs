@@ -111,6 +111,9 @@ pub fn read(raw: &[u8]) -> String {
     // More than one `From` field, or more than one address in it, is a way to show somebody else than who was checked.
     j.plain("from_fields", root.all_from().count());
     j.people("from", root.from());
+    // The website of the one sender. With more than one, nobody knows whose picture it would be.
+    let one = root.from().filter(|_| root.all_from().count() == 1).and_then(|l| { let mut all = l.mailboxes(); let first = all.next()?; all.next().is_none().then_some(first) });
+    j.maybe("home", one.and_then(|m| crate::picture::home(m.address()?)).as_deref(), SHORT);
     j.people("sender", root.sender());
     j.people("reply_to", root.reply_to());
     j.people("to", root.to());

@@ -5,10 +5,12 @@
 //!     mail-reader ADDRESS:PORT      waits for the service. Only for a network that nobody else can reach
 //!     mail-reader one               reads one question from standard input. The first form starts this one
 //!
-//! A question is one line and then the bytes of the message: `message LENGTH` or `part NUMBER LENGTH`.
-//! The answer to the first is JSON. The answer to the second is `ok LENGTH`, a new line and the decoded bytes, or `no REASON`.
+//! A question is one line and then some bytes: `message LENGTH`, `part NUMBER LENGTH`, `icons LENGTH` for a page of a website, or
+//! `picture LENGTH`. The answer to `message` and `icons` is JSON. The answer to the others is `ok LENGTH`, a new line and the decoded
+//! part or the picture, drawn again, or `no REASON`.
 mod lock;
 mod message;
+mod picture;
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -32,12 +34,16 @@ const ANSWER: u64 = 64_000_000;
 enum Question {
     Message(usize),
     Part(u32, usize),
+    Icons(usize),
+    Picture(usize),
 }
 fn question(line: &str) -> Option<Question> {
     let number = |t: &str| if t.is_empty() || t.len() > 9 || !t.bytes().all(|b| b.is_ascii_digit()) { None } else { t.parse::<usize>().ok() };
     let words: Vec<&str> = line.strip_suffix('\n')?.split(' ').collect();
     let q = match words[..] {
         ["message", n] => Question::Message(number(n)?),
+        ["icons", n] => Question::Icons(number(n)?),
+        ["picture", n] => Question::Picture(number(n)?),
         ["part", p, n] => Question::Part(u32::try_from(number(p)?).ok()?, number(n)?),
         _ => return None,
     };
@@ -45,14 +51,14 @@ fn question(line: &str) -> Option<Question> {
 }
 impl Question {
     fn length(&self) -> usize {
-        match self { Question::Message(n) | Question::Part(_, n) => *n }
+        match self { Question::Message(n) | Question::Part(_, n) | Question::Icons(n) | Question::Picture(n) => *n }
     }
     fn line(&self) -> String {
-        match self { Question::Message(n) => format!("message {n}\n"), Question::Part(p, n) => format!("part {p} {n}\n") }
+        match self { Question::Message(n) => format!("message {n}\n"), Question::Part(p, n) => format!("part {p} {n}\n"), Question::Icons(n) => format!("icons {n}\n"), Question::Picture(n) => format!("picture {n}\n") }
     }
-    /// The answer when a message could not be read.
+    /// The answer when something could not be read.
     fn sorry(&self, why: &str) -> Vec<u8> {
-        match self { Question::Message(_) => format!("{{\"error\":\"{why}\"}}"), Question::Part(..) => format!("no {why}\n") }.into_bytes()
+        match self { Question::Message(_) | Question::Icons(_) => format!("{{\"error\":\"{why}\"}}"), Question::Part(..) | Question::Picture(_) => format!("no {why}\n") }.into_bytes()
     }
 }
 fn first_line(from: &mut impl BufRead) -> io::Result<String> {
@@ -63,6 +69,8 @@ fn first_line(from: &mut impl BufRead) -> io::Result<String> {
 
 /// The locked process. It locks itself in before it reads anything.
 fn one() -> ExitCode {
+    // Tables in memory start with random numbers of the system. They are taken before the lock, because nobody can ask for them behind it.
+    let _ = std::hash::RandomState::new();
     if lock::in_place(LARGEST).is_err() { return ExitCode::from(3) }
     let mut from = BufReader::new(io::stdin().lock());
     let Some(q) = first_line(&mut from).ok().and_then(|l| question(&l)) else { return ExitCode::from(2) };
@@ -70,12 +78,15 @@ fn one() -> ExitCode {
     if from.take(q.length() as u64).read_to_end(&mut raw).is_err() || raw.len() != q.length() { return ExitCode::from(2) }
     #[cfg(feature = "probe")]
     if let Some(what) = raw.strip_prefix(b"PROBE ") { return lock::probe(std::str::from_utf8(what).unwrap_or("")) }
+    let bytes = |data: Option<Vec<u8>>| match data {
+        Some(data) => [format!("ok {}\n", data.len()).as_bytes(), &data].concat(),
+        None => q.sorry("missing"),
+    };
     let answer = match q {
         Question::Message(_) => message::read(&raw).into_bytes(),
-        Question::Part(n, _) => match message::part(&raw, n) {
-            Some(data) => [format!("ok {}\n", data.len()).as_bytes(), &data].concat(),
-            None => q.sorry("missing"),
-        },
+        Question::Icons(_) => picture::icons(&raw).into_bytes(),
+        Question::Part(n, _) => bytes(message::part(&raw, n)),
+        Question::Picture(_) => bytes(picture::draw(&raw)),
     };
     let mut to = io::stdout().lock();
     if to.write_all(&answer).and_then(|_| to.flush()).is_ok() { ExitCode::SUCCESS } else { ExitCode::from(4) }
@@ -189,6 +200,8 @@ mod tests {
     fn questions() {
         assert_eq!(question("message 12\n"), Some(Question::Message(12)));
         assert_eq!(question("part 3 12\n"), Some(Question::Part(3, 12)));
+        assert_eq!(question("icons 12\n"), Some(Question::Icons(12)));
+        assert_eq!(question("picture 12\n"), Some(Question::Picture(12)));
         assert_eq!(question("message 50000000\n"), Some(Question::Message(LARGEST)));
         for bad in ["", "\n", "message\n", "message 12", "message -1\n", "message +1\n", "message 1 2\n", "message 50000001\n", "message 99999999999999999999\n", "part 1\n", "message  1\n", "message 1\r\n", "MESSAGE 1\n"] {
             assert_eq!(question(bad), None, "{bad:?}");

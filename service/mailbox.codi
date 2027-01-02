@@ -15,9 +15,11 @@ use std.tasks
 use std.time
 use imap
 use people
+use senders
 use tables
 
-pub struct Keeper { pub db: postgres.Database, pub me: people.Person, pub account: Int, pub reader: Reader }
+// `main` locks what is kept for everybody together, such as pictures of senders.
+pub struct Keeper { pub db: postgres.Database, pub me: people.Person, pub main: sealing.Key, pub account: Int, pub reader: Reader }
 // The program that reads messages, and the name that the mail provider of this account signs its results with.
 pub struct Reader { pub host: Text, pub port: Int, pub provider: Text }
 // A folder as it was when everything in it was here.
@@ -106,7 +108,19 @@ pub fn Keeper.keep(k: Keeper, folder: Int, m: imap.Message, seen: imap.Mark) -> 
         }
         let a = try t.run("insert into places (person, folder, uid, message, flags, words) values ({k.me.id}, {folder}, {m.uid}, {id}, {seen.flags}, {words}) on conflict (folder, uid) do update set message = excluded.message, flags = excluded.flags, words = excluded.words")
         let b = try t.run("update messages set gone = null where id = {id} and person = {k.me.id} and gone is not null")
+        try k.want_picture(t, id, read.website)
     })
+}
+
+// Asks for a picture of a sender who has none here yet. Not for spam: a website that is asked could learn from it that somebody is there.
+fn Keeper.want_picture(k: Keeper, t: postgres.Database, id: Int, website: Text) -> ! uses random, secrets {
+    if website == "" { return }
+    if not (try t.first("select 1 as n from places p join folders f on f.id = p.folder where p.message = {id} and p.person = {k.me.id} and f.role <> 'junk' limit 1")).is_some() { return }
+    let mark = senders.mark(k.me, website)
+    if (try t.first("select 1 as n from senders where account = {k.account} and person = {k.me.id} and mark = {mark}")).is_some() { return }
+    let all = senders.shared_mark(k.main, website)
+    let p = try (try t.first("select want_picture({all}, {sql.bytes(try k.main.seal(website, senders.about_name(all)))}) as id")).or_fail("no place for a picture")
+    let d = try t.run("insert into senders (person, account, mark, picture) values ({k.me.id}, {k.account}, {mark}, {try p.int("id")}) on conflict do nothing")
 }
 
 // What puts a message into a conversation: its own number and those that it answers, as marks. The subject counts too, without `Re:`,
@@ -135,8 +149,8 @@ pub fn Keeper.tidy(k: Keeper) -> ! {
     })
 }
 
-struct Read { card: Option[Text], trouble: Option[Text], code: Option[Text], until: Option[Text], search: Option[Text], kin: List[Text] }
-fn nothing_read(why: Text) -> Read = Read { card: Option.None, trouble: if why == "" { Option.None } else { Option.Some(why) }, code: Option.None, until: Option.None, search: Option.None, kin: [] }
+struct Read { card: Option[Text], trouble: Option[Text], code: Option[Text], until: Option[Text], search: Option[Text], kin: List[Text], website: Text }
+fn nothing_read(why: Text) -> Read = Read { card: Option.None, trouble: if why == "" { Option.None } else { Option.Some(why) }, code: Option.None, until: Option.None, search: Option.None, kin: [], website: "" }
 
 // Has a message read by the program that is locked in for that, and looks for a code.
 fn Keeper.read(k: Keeper, raw: Text, at: time.Time) -> Read uses net.connect, clock {
@@ -149,11 +163,12 @@ fn Keeper.read(k: Keeper, raw: Text, at: time.Time) -> Read uses net.connect, cl
     let search = Option.Some(findable(j, from, body))
     let kin = numbers(j)
     // A mistake in the rules for codes must not keep a message away.
-    let m = tasks.alone(fn() = mail_engine.Message.read(k.reader.provider, raw.slice(0, head), part(from, "name"), part(j, "subject"), body)) catch why { return Read { card: Option.Some(json.write(card(j, "unchecked", "engine", false, "", 0), 0)), trouble: Option.None, code: Option.None, until: Option.None, search: search, kin: kin } }
+    let m = tasks.alone(fn() = mail_engine.Message.read(k.reader.provider, raw.slice(0, head), part(from, "name"), part(j, "subject"), body)) catch why { return Read { card: Option.Some(json.write(card(j, "unchecked", "engine", false, "", 0, ""), 0)), trouble: Option.None, code: Option.None, until: Option.None, search: search, kin: kin, website: "" } }
     let until = at.plus((if m.minutes() > 0 and m.minutes() < 1440 { m.minutes() } else { 60 }) * time.MINUTE)
     let offered = m.code() != "" and until.ns > time.now().ns
-    let shown = json.write(card(j, m.trust(), m.reason(), m.held(), m.site(), m.minutes()), 0)
-    return Read { card: Option.Some(shown), trouble: Option.None, code: if offered { Option.Some(m.code()) } else { Option.None }, until: if offered { Option.Some(until.text()) } else { Option.None }, search: search, kin: kin }
+    let website = senders.website(part(j, "home"), m.trust(), m.site())
+    let shown = json.write(card(j, m.trust(), m.reason(), m.held(), m.site(), m.minutes(), website), 0)
+    return Read { card: Option.Some(shown), trouble: Option.None, code: if offered { Option.Some(m.code()) } else { Option.None }, until: if offered { Option.Some(until.text()) } else { Option.None }, search: search, kin: kin, website: website }
 }
 // What search looks through, in small letters without accents: name, address, receivers, subject and text, each in a line.
 fn findable(j: json.Json, from: json.Json, body: Text) -> Text {
@@ -177,7 +192,7 @@ fn numbers(j: json.Json) -> List[Text] {
     return out
 }
 // What a list shows, and what puts messages into conversations. The rest is read again when somebody opens the message.
-fn card(j: json.Json, trust: Text, reason: Text, held: Bool, site: Text, minutes: Int) -> json.Json {
+fn card(j: json.Json, trust: Text, reason: Text, held: Bool, site: Text, minutes: Int, website: Text) -> json.Json {
     var out: List[json.Field] = []
     for name in ["subject", "from", "sender", "to", "cc", "bcc", "reply_to", "date", "time", "message_id", "in_reply_to", "references", "thread_name", "list_id", "preview", "missing", "damaged"] { match j.get(name) { Some(v) => out.push(json.field(name, short(v))), None => {} } }
     let files = match j.get("attachments") { Some(v) => match v { List(l) => l.filter(fn(a) = match a.get("inline") { Some(i) => i != json.Json.Bool(true), None => true }).len, _ => 0 }, None => 0 }
@@ -187,6 +202,7 @@ fn card(j: json.Json, trust: Text, reason: Text, held: Bool, site: Text, minutes
     out.push(json.field("code_held", json.Json.Bool(held)))
     out.push(json.field("site", json.Json.Text(site)))
     out.push(json.field("minutes", json.Json.Number(minutes)))
+    if website != "" { out.push(json.field("website", json.Json.Text(website))) }
     return json.Json.Object(out)
 }
 fn beginning(l: List[json.Json], most: Int) -> List[json.Json] {
@@ -206,7 +222,7 @@ pub fn attachment(r: Reader, raw: Text, number: Int) -> Option[Text]! uses net.c
     if end < 0 or all.slice(0, end) != "ok {all.len - end - 1}" { fail "the reading program gave no whole answer" }
     return Option.Some(all.slice(end + 1, all.len))
 }
-fn Reader.question(r: Reader, first: Text, raw: Text) -> Text! uses net.connect, clock {
+pub fn Reader.question(r: Reader, first: Text, raw: Text) -> Text! uses net.connect, clock {
     var to = net.plain(r.host, r.port)
     to.limit = 10000
     return tasks.within(90000, fn() = net.connect(to, fn(c) -> Text! {
@@ -228,7 +244,10 @@ pub fn Keeper.read_again(k: Keeper) -> ! uses net.connect, clock, random, secret
         let code = match read.code { Some(c) => sql.bytes(try k.me.key.seal(c, about(k.account, mark, "code"))), None => sql.Value.Null }
         let search = match read.search { Some(c) => sql.bytes(try k.me.key.seal(c, about(k.account, mark, "search"))), None => sql.Value.Null }
         let kin = k.kin(read)
-        let d = try k.work(fn(t) -> postgres.Done! = t.run("update messages set card = {card}, trouble = {read.trouble}, code = {code}, code_until = {read.until}::timestamptz, search = {search}, thread = {try k.thread(t, kin)} where id = {id} and person = {k.me.id}"))
+        try k.work(fn(t) -> ! {
+            let d = try t.run("update messages set card = {card}, trouble = {read.trouble}, code = {code}, code_until = {read.until}::timestamptz, search = {search}, thread = {try k.thread(t, kin)} where id = {id} and person = {k.me.id}")
+            try k.want_picture(t, id, read.website)
+        })
     }
 }
 // PostgreSQL writes "2026-12-26 10:20:30+00".

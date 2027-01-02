@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests the program that reads messages: right answers, next to Python's own reader, hostile and damaged messages, and attempts to
 break out. Usage: tests/reader.py [AMOUNT] [SEED]. Every message is made up here. CARGO names the Rust tool. SPDX-License-Identifier: Apache-2.0"""
-import base64, concurrent.futures, json, os, random, re, socket, subprocess, sys, tempfile, time
+import base64, concurrent.futures, json, os, random, re, socket, struct, subprocess, sys, tempfile, time, zlib
 from email import message_from_bytes, policy
 from email.message import EmailMessage
 from pathlib import Path
@@ -22,8 +22,28 @@ class Reader:
             while d := c.recv(1 << 20): out += d
             return out
     def read(self, raw): return json.loads(self.send(b'message %d\n' % len(raw), raw))
+    def icons(self, page): return json.loads(self.send(b'icons %d\n' % len(page), page))
+    def picture(self, raw): head, _, data = self.send(b'picture %d\n' % len(raw), raw).partition(b'\n'); return data if head == b'ok %d' % len(data) else head.decode()
     def part(self, raw, n): head, _, data = self.send(b'part %d %d\n' % (n, len(raw)), raw).partition(b'\n'); return data if head == b'ok %d' % len(data) else head.decode()
 
+def chunk(n, d): return struct.pack('>I', len(d)) + n + d + struct.pack('>I', zlib.crc32(n + d))
+def png(w, h, at, size=None):
+    """A PNG with one color for each point. `size` says something else than what is there."""
+    rows = b''.join(b'\0' + b''.join(bytes(at(x, y)) for x in range(w)) for y in range(h)); return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', *(size or (w, h)), 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b'')
+def points(data):
+    """What a picture of the reader looks like, and that it holds nothing else."""
+    at, kinds, raw = 8, [], b''; w, h, *kind = struct.unpack('>IIBBBBB', data[16:29]); assert data[:8] == b'\x89PNG\r\n\x1a\n' and kind == [8, 2, 0, 0, 0], kind
+    while at < len(data): n = struct.unpack('>I', data[at:at + 4])[0]; kinds.append(data[at + 4:at + 8]); raw += data[at + 8:at + 8 + n] if kinds[-1] == b'IDAT' else b''; at += 12 + n
+    raw = zlib.decompress(raw); out, before = [], bytes(w * 3)
+    for y in range(h):
+        how, row = raw[y * (w * 3 + 1)], bytearray(raw[y * (w * 3 + 1) + 1:(y + 1) * (w * 3 + 1)])
+        for i in range(w * 3):
+            a, b, c = row[i - 3] if i > 2 else 0, before[i], before[i - 3] if i > 2 else 0; p = a + b - c; near = min((abs(p - a), 0, a), (abs(p - b), 1, b), (abs(p - c), 2, c))[2]; row[i] = (row[i] + [0, a, b, (a + b) // 2, near][how]) & 255
+        out.append([tuple(row[i:i + 3]) for i in range(0, w * 3, 3)]); before = bytes(row)
+    return set(kinds), (w, h), out
+def ico(*all_): return struct.pack('<HHH', 0, 1, len(all_)) + b''.join(struct.pack('<BBBBHHII', w % 256, w % 256, 0, 0, 1, 32, len(d), 6 + 16 * len(all_) + sum(len(x) for _, x in all_[:i])) for i, (w, d) in enumerate(all_)) + b''.join(d for _, d in all_)
+RED = {'JPEG': '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAwADADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwClRRRXkn2IUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFAH/2Q==',
+ 'WebP': 'UklGRlAAAABXRUJQVlA4IEQAAADwAwCdASowADAAPrVaqE8nJSOiI4gA4BaJZwDO3oAAFe1l3QyY59QAAP4MHP/Qo2UTFP/+Wf+f3xd6ONOitj85Y6QAAA==', 'GIF': 'R0lGODdhMAAwAIEAAOI8KAAAAAAAAAAAACwAAAAAMAAwAEAITwABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJsqXLlzBjypxJs6bNmzhz6tzJs6fPn0CDCh2qMSAAOw=='}
 def crlf(t): return t.replace('\n', '\r\n').encode()
 HOSTILE = {
  '20,000 multiparts inside each other, closed': lambda: ('Subject: a\r\n' + ''.join(f'Content-Type: multipart/mixed; boundary=b{i}\r\n\r\n--b{i}\r\n' for i in range(20000)) + '\r\nhi\r\n' + ''.join(f'--b{i}--\r\n' for i in reversed(range(20000)))).encode(),
@@ -143,6 +163,26 @@ JVBERi0=
     with concurrent.futures.ThreadPoolExecutor(12) as pool: broke = [b for b in pool.map(damaged, range(SEED, SEED + AMOUNT * 10)) if b]
     ok(not broke, f'{AMOUNT * 10} damaged messages, twelve at a time', broke[:3])
     ok(x.p.poll() is None and x.read(b'Subject: still here\r\n\r\n')['subject'] == 'still here', 'it still works after all that'); left = subprocess.run(['pgrep', '-P', str(x.p.pid)], capture_output=True, text=True).stdout.split(); ok(not left, 'and nothing is left running', left); x.p.kill(); x.p.wait()
+
+    # Pictures of senders. Nothing of the original is left but what it looks like.
+    x = Reader(program); full, clear = (226, 60, 40, 255), (0, 255, 0, 0); near = lambda p, want: all(abs(a - b) < 12 for a, b in zip(p, want)); samples = {k: base64.b64decode(v) for k, v in RED.items()} | {'PNG': png(64, 64, lambda a, b: full), 'ICO with a PNG': ico((16, png(16, 16, lambda a, b: (0, 0, 0, 255))), (64, png(64, 64, lambda a, b: full)))}
+    for kind, d in samples.items(): got = x.picture(d); kinds, size, all_ = points(got) if isinstance(got, bytes) else (got, 0, 0); ok(kinds == {b'IHDR', b'IDAT', b'IEND'} and size == (128, 128) and all(near(all_[b][a], full) for a, b in ((0, 0), (64, 64), (127, 127))), f'a picture as {kind}', kinds)
+    d = samples['PNG']; got = x.picture(d[:33] + chunk(b'tEXt', b'Comment\0<script>secret</script>') + chunk(b'eXIf', b'where it was taken') + d[33:] + b'and something behind it'); ok(isinstance(got, bytes) and got == x.picture(d), 'what is hidden in a picture is gone')
+    sign = lambda color: points(x.picture(png(96, 96, lambda a, b: color if (a - 48) ** 2 + (b - 48) ** 2 < 1600 else clear)))[2]; dark, white = sign(full), sign((255, 255, 255, 255)); ok(near(dark[2][2], (255, 255, 255)) and near(dark[64][64], full) and near(white[2][2], (20, 32, 90)) and near(white[64][64], (255, 255, 255)), 'a sign without a ground gets one that it can be seen on', (dark[2][2], white[2][2])); green = [p for row in dark for p in row if p[1] > p[0] + 20]; ok(not green, 'and what cannot be seen does not shine through', green[:3])
+    wide = points(x.picture(png(120, 40, lambda a, b: full)))[2]; ok(near(wide[64][64], full) and near(wide[30][64], (255, 255, 255)) and near(wide[64][3], (255, 255, 255)), 'a wide one is not cut', (wide[64][64], wide[30][64]))
+    for what, d in {'nothing': b'', 'text': b'hello', 'a drawing': b'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64"/></svg>', 'a tiny one': png(16, 16, lambda a, b: full), 'one that cannot be seen': png(64, 64, lambda a, b: clear), 'one that is cut off': samples['PNG'][:60], 'one that claims to be huge': png(1, 1, lambda a, b: full, (60000, 60000)), 'one that claims a bit much': png(1, 1, lambda a, b: full, (4096, 4096)), 'a small file that grows to 400 MB': b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 10000, 10000, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(bytes(40001) * 2000)) + chunk(b'IEND', b''), 'an icon that leads to itself': struct.pack('<HHH', 0, 1, 65535) + b'\0' * 200}.items(): start = time.monotonic(); got = x.picture(d); ok(got == 'no missing' and time.monotonic() - start < 3, f'no picture: {what}', (got if isinstance(got, str) else len(got), time.monotonic() - start))
+    def hurt(seed):
+        q = random.Random(seed); d = bytearray(q.choice(list(samples.values())))
+        for _ in range(q.choice([1, 2, 5, 20])):
+            at = q.randrange(len(d)); how = q.randrange(3)
+            if how == 0: d[at] = q.randrange(256)
+            elif how == 1: del d[at:at + q.choice([1, 4, 30])]
+            else: d[at:at] = q.randbytes(q.choice([1, 4, 30]))
+            if not d: break
+        got = x.picture(bytes(d)); return None if isinstance(got, bytes) or got == 'no missing' else (seed, got)
+    with concurrent.futures.ThreadPoolExecutor(12) as pool: broke = [b for b in pool.map(hurt, range(SEED, SEED + AMOUNT * 10)) if b]
+    ok(not broke, f'{AMOUNT * 10} damaged pictures, twelve at a time', (len(broke), broke[:3])); ok(x.icons(b'<link rel=icon href=/a.png><link rel=apple-touch-icon href=b.png>') == {'base': '', 'icons': ['b.png', '/a.png']}, 'a page names its icons'); start = time.monotonic(); got = [x.icons(d) for d in (b'<link ' * 500000, b'<' * 3000000, b'<!--' * 700000, b'<link ' + b'a=b ' * 700000 + b'>', b'<link rel=icon href="' + b'x' * 2000000, b'<script' * 400000, b'<link rel=icon href=/a.png>' * 100000)]; ok(all(len(g['icons']) < 7 for g in got) and time.monotonic() - start < 5, 'hostile pages end soon', time.monotonic() - start)
+    homes = {m: x.read(f'From: {m}\r\n\r\nhi'.encode())['home'] for m in ('Shop <a@news.shop.co.uk>', 'a@ada.github.io', 'a@shop.example, b@other.example', 'a@co.uk', 'nobody')}; ok(list(homes.values()) == ['shop.co.uk', 'ada.github.io', None, None, None] and x.read(b'From: a@shop.example\r\nFrom: b@other.example\r\n\r\nhi')['home'] is None, 'the website of the one sender', homes); x.p.kill(); x.p.wait()
 
     # A message that has taken over the process that reads it.
     y = Reader(probe); ask = lambda what: y.send(b'message %d\n' % (6 + len(what)), b'PROBE ' + what.encode()).decode()

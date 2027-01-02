@@ -45,7 +45,7 @@ function One({ m, full, thread, alone, dark, start }: { m: Mail; full?: Whole; t
   const junk = s.boxes.some((b) => m.mailboxIds[b.id] && b.kind === 'junk'), sent = s.boxes.some((b) => m.mailboxIds[b.id] && b.kind === 'sent'), who = m.from?.[0], name = sent ? 'You' : called(who);
   const get = () => { setWrong(''); void whole(thread, m.id).then(setWrong); };
   useEffect(() => { if (on && !full && !s.away) get(); }, [on, full, s.away]);
-  const head = <><Face who={who} trust={sent ? null : m.trust} size={alone ? 44 : 34} />{alone || on ? <span className="who"><b className="one">{name}</b><span className="one soft">{who?.email}</span></span> : <><b className="name">{name}</b><span className="one soft">{m.preview}</span></>}<span className="when">{short(m.receivedAt)}</span></>;
+  const head = <><Face who={who} trust={sent ? null : m.trust} picture={junk ? null : m.senderPicture} size={alone ? 44 : 34} />{alone || on ? <span className="who"><b className="one">{name}</b><span className="one soft">{who?.email}</span></span> : <><b className="name">{name}</b><span className="one soft">{m.preview}</span></>}<span className="when">{short(m.receivedAt)}</span></>;
   return (
     <article className={on ? 'mail on' : 'mail'}>
       {alone ? <div className="head">{head}</div> : <h3><button className="head" aria-expanded={on} onClick={() => set(!on)}>{head}</button></h3>}

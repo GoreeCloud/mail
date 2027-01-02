@@ -18,7 +18,7 @@ function Row({ m, place, on, open }: { m: Mail; place: Place; on: boolean; open:
   return (
     <li className="row" style={from && { ['--paint' as string]: PAINTS[from.color]?.[1] }} data-paint={from ? true : undefined} data-on={on || undefined} data-unread={unread || undefined} data-code={code || undefined}>
       <button className="open" data-id={m.id} aria-current={on || undefined} onClick={() => open(m)}>
-        <Face who={who} trust={sent ? null : m.trust} size={40} />
+        <Face who={who} trust={sent ? null : m.trust} picture={s.boxes.some((b) => m.mailboxIds[b.id] && b.kind === 'junk') ? null : m.senderPicture} size={40} />
         <span className="text">
           <span className="line"><b className="one from">{sent && 'To '}{who ? called(who) : sent ? 'nobody yet' : called(null)}</b>{many > 1 && p.threads && !words && <span className="many" aria-label={`${many} messages`}>{many}</span>}{unread && <span className="hide">Unread. </span>}<span className="gap" />{code && m.codeExpires && !done ? <Left until={m.codeExpires} /> : <span className="when">{short(m.receivedAt)}</span>}</span>
           <span className="line"><span className="one subject">{mark?.subject ? <Marked text={mark.subject} /> : m.subject || 'No subject'}</span>{account && !code && <span className="account">{account}</span>}</span>

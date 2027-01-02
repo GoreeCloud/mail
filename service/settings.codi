@@ -7,6 +7,7 @@ use std.sealing
 use std.signatures
 use fetch
 use mailbox
+use pictures
 use servers
 
 pub struct Settings { file: json.Json }
@@ -74,7 +75,11 @@ pub fn Settings.fetching(s: Settings, once: Bool) -> fetch.How! uses fs.read {
     var names: Map[Text, Text] = Map.new()
     match s.at("fetch.providers") { Some(v) => match v { Object(l) => for f in l { names.set(f.name, match f.value { Text(t) => t, _ => { fail "the setting `fetch.providers` needs a text for each mail server" } }) }, _ => { fail "the setting `fetch.providers` has to be a list of names" } }, None => {} }
     let trust = match try s.maybe("fetch.trust_file") { Some(path) => Option.Some((try files.read_target(path, 100000)).data), None => Option.None }
-    return fetch.How { every: every, at_once: if once { 1 } else { at_once }, inside: try s.yes("fetch.inside"), trust: trust, reader_host: (try s.maybe("reader.host")).otherwise("127.0.0.1"), reader_port: try s.number("reader.port", 8081), providers: names, once: once }
+    var websites: Map[Text, Text] = Map.new()
+    match s.at("pictures.websites") { Some(v) => match v { Object(l) => for f in l { websites.set(f.name, match f.value { Text(t) => if t.starts_with("https://") and t.split("/").len > 3 { t } else { fail "a website in `pictures.websites` has to look like https://www.example.com/" }, _ => { fail "the setting `pictures.websites` needs a text for each domain" } }) }, _ => { fail "the setting `pictures.websites` has to be a list of domains" } }, None => {} }
+    let inside = try s.yes("fetch.inside")
+    let paint = pictures.How { on: not (try s.yes("pictures.off")), websites: websites, trust: trust, inside: inside, reader: try s.reader("") }
+    return fetch.How { pictures: paint, every: every, at_once: if once { 1 } else { at_once }, inside: inside, trust: trust, reader_host: (try s.maybe("reader.host")).otherwise("127.0.0.1"), reader_port: try s.number("reader.port", 8081), providers: names, once: once }
 }
 
 // Mail servers that can't be found by the name of an address.

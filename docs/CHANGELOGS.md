@@ -4,6 +4,7 @@
 
 **2027-01-01**
 
+- [Pictures of senders](SERVICE.md#pictures-of-senders): the icon of the sender's website stands beside each message, only for proven senders and never for spam. The server fetches it, draws it again and keeps it. Logos with a certificate, photos of contacts and pictures of your own come later.
 - [Setup and tips](WEB.md#the-first-start), after the approved drawings: adding a mail account, choosing the look beside a live view of the inbox, and tips that point at the real thing. Nothing has to be answered, and both can be seen again from the settings.
 - The service [finds the mail server](SERVICE.md#adding-an-account) of an address without asking anybody outside, tries the password before it keeps anything, and can leave out mail that is older than somebody wants.
 - Each account has a color, which marks its messages in the list of all accounts.
@@ -50,6 +51,6 @@
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.13 |
+| Internal document revision | rev.14 |
 | External document version | 1.0.0 |
-| Last edited | 2027-01-01T22:44:22+00:00 |
+| Last edited | 2027-01-02T01:46:56+00:00 |

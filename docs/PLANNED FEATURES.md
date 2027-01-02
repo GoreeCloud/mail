@@ -90,6 +90,8 @@ Added on December 24, 2026: “the profile photos from senders must show their p
 
 [Gmail](https://support.google.com/a/answer/10911320?hl=en) shows logos of companies that publish one with a certificate (the BIMI standard). [Proton Mail](https://proton.me/support/sender-images) shows website icons, but not in its compact list on the web. Mail will use both, everywhere.
 
+**Levels 4 and 5 work,** see [Pictures of senders](SERVICE.md#pictures-of-senders). Levels 1 to 3, icons in SVG and the choice “only my contacts” come later.
+
 Mail takes the first one that exists:
 
 1. The picture I chose for this sender myself.
@@ -175,6 +177,6 @@ Beside rewriting: summaries, draft replies, questions about my mail, to-do sugge
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T02:06:09+00:00 |
+| Last edited | 2027-01-02T01:46:56+00:00 |

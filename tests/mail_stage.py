@@ -7,9 +7,13 @@ from pathlib import Path
 import net, openid
 from net import ok, run
 from mail_service import NAME, Browser, Jmap, Mail, build, database
-from mail_servers import HOST, MadeUp, certificates
+from mail_servers import HOST, MadeUp, Websites, certificates
 import mail_service
 ROOT = Path(__file__).resolve().parent.parent
+def sign(ground, ink, at, side=96):
+    """A made-up sign of a company. `at` says for two numbers from -1 to 1 whether there is ink."""
+    rows = b''.join(b'\0' + b''.join(bytes(ink if at(2 * x / side - 1, 2 * y / side - 1) else ground) for x in range(side)) for y in range(side)); part = lambda n, d: struct.pack('>I', len(d)) + n + d + struct.pack('>I', zlib.crc32(n + d)); return b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', side, side, 8, 2, 0, 0, 0)) + part(b'IDAT', zlib.compress(rows)) + part(b'IEND', b'')
+SIGNS = {'northpass.example': sign((15, 110, 132), (255, 255, 255), lambda x, y: abs(x) * 2.1 + abs(y) < .62), 'harborcu.example': sign((31, 92, 60), (255, 255, 255), lambda x, y: .26 < (x * x + y * y) ** .5 < .42 and y > -.1 or abs(x) < .07 and -.5 < y < .4), 'cedarlibrary.example': sign((63, 67, 160), (255, 255, 255), lambda x, y: .05 < abs(x) < .5 and -.34 < y - abs(x) * .2 + .05 < .36), 'rivethosting.example': sign((29, 42, 68), (255, 154, 77), lambda x, y: (abs(x) - .28) ** 2 + (abs(y) - .28) ** 2 < .035)}
 def png(color, w=60, h=40): row = b'\0' + bytes(color) * w; part = lambda n, d: struct.pack('>I', len(d)) + n + d + struct.pack('>I', zlib.crc32(n + d)); return b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + part(b'IDAT', zlib.compress(row * h)) + part(b'IEND', b'')
 
 class Front:
@@ -48,7 +52,7 @@ class Visitor(Browser):
 
 class Household:
     """Ada with two mail accounts and Bob with one, their mail, and everything that runs for it."""
-    def __init__(self, home, reader, t, dist):
+    def __init__(self, home, reader, t, dist, sites=None):
         self.t = t; certs = t/'certs'; certs.mkdir(); r = subprocess.run(['go', 'build', '-o', str(t/'peer'), '.'], cwd=home/'tests/net/peer', capture_output=True, text=True, env={**os.environ, 'GOFLAGS': '-mod=mod', 'GOTOOLCHAIN': 'local'}); ok(r.returncode == 0, 'the certificates are made', r.stderr); run(t/'peer', 'certs', certs); own = t/'mail-certs'; own.mkdir(); certificates(own)
         self.program = Path(os.environ.get('MAIL_SERVICE') or t/'mail-service'); self.program.exists() or build(home, self.program) or sys.exit(1); public = json.loads(run(self.program, 'keys', t/'keys').stdout)['keys'][0]
         # Everything is on this computer, so a real browser needs no name from outside.
@@ -56,7 +60,9 @@ class Household:
         self.pg = database(t, certs); self.identity = openid.Provider(t, certs, (NAME, self.address + '/signed-in'), public); self.reader = subprocess.Popen([reader, '127.0.0.1:0'], stdout=subprocess.PIPE, text=True); port = int(self.reader.stdout.readline().rsplit(':', 1)[1])
         # `new` belongs to nobody yet. Its domain leads to it, as the person who runs the server would write it down.
         self.home, self.work, self.bob, self.new = MadeUp(own), MadeUp(own), MadeUp(own), MadeUp(own)
-        self.S = t/'s.json'; self.S.write_text(json.dumps({**mail_service.settings(t, self.pg, self.identity.issuer, trust_file=str(certs/'root.pem')), 'home': self.address, 'behind_proxy': True, 'web': str(dist), 'reader': {'port': port}, 'fetch': {'every': 300, 'inside': True, 'trust_file': str(own/'trusted.pem'), 'providers': {HOST: 'mx.kiln.example'}, 'servers': {'kiln.example': f'{HOST}:{self.new.port}', 'nothing.example': f'{HOST}:1'}}})); r = run(self.program, 'upgrade', self.S); ok(r.returncode == 0, 'the tables are made', r.stderr)
+        self.sites = Websites(own); websites = {}
+        for name, data in SIGNS.items(): at = '/' + name.split('.')[0] + '/'; websites[name] = self.sites.at + at; self.sites.page(at, '<link rel="apple-touch-icon" href="sign.png">'); self.sites.picture(at + 'sign.png', data)
+        self.S = t/'s.json'; self.S.write_text(json.dumps({**mail_service.settings(t, self.pg, self.identity.issuer, trust_file=str(certs/'root.pem')), 'home': self.address, 'behind_proxy': True, 'web': str(dist), 'reader': {'port': port}, 'fetch': {'every': 300, 'inside': True, 'trust_file': str(own/'trusted.pem'), 'providers': {HOST: 'mx.kiln.example'}, 'servers': {'kiln.example': f'{HOST}:{self.new.port}', 'nothing.example': f'{HOST}:1'}}, 'pictures': {'websites': {**websites, **(sites or {})}}})); r = run(self.program, 'upgrade', self.S); ok(r.returncode == 0, 'the tables are made', r.stderr)
         self.start(); self.count = 0; self.now = datetime.now(timezone.utc).replace(microsecond=0)
     def start(self): self.service = Mail(self.program, self.S); self.front.to = self.service.port; ok(self.service.port > 0, 'the service starts', self.service.said)
     def be(self, who, name=None): self.identity.who = {'sub': f'id-of-{who}', 'name': name or who.title(), 'email': f'{who}@reed.example', 'email_verified': True, 'roles': ['mailUser']}
