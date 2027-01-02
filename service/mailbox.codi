@@ -20,8 +20,9 @@ use tables
 
 // `main` locks what is kept for everybody together, such as pictures of senders.
 pub struct Keeper { pub db: postgres.Database, pub me: people.Person, pub main: sealing.Key, pub account: Int, pub reader: Reader }
-// The program that reads messages, and the name that the mail provider of this account signs its results with.
-pub struct Reader { pub host: Text, pub port: Int, pub provider: Text }
+// The program that reads messages, and the name that the mail provider of this account signs its results with. `ours` are the domains of
+// our own server, if this is a mailbox there: nobody can write from those without signing in with that very address.
+pub struct Reader { pub host: Text, pub port: Int, pub provider: Text, pub ours: List[Text] }
 // A folder as it was when everything in it was here.
 pub struct Known { pub id: Int, pub name: Text, pub role: Text, pub delimiter: Text, pub validity: Int, pub state: Int, pub next: Int, pub held: Int }
 pub struct Place { pub uid: Int, pub flags: Int, pub words: Text }
@@ -163,7 +164,10 @@ fn Keeper.read(k: Keeper, raw: Text, at: time.Time) -> Read uses net.connect, cl
     let search = Option.Some(findable(j, from, body))
     let kin = numbers(j)
     // A mistake in the rules for codes must not keep a message away.
-    let m = tasks.alone(fn() = mail_engine.Message.read(k.reader.provider, raw.slice(0, head), part(from, "name"), part(j, "subject"), body)) catch why { return Read { card: Option.Some(json.write(card(j, "unchecked", "engine", false, "", 0, ""), 0)), trouble: Option.None, code: Option.None, until: Option.None, search: search, kin: kin, website: "" } }
+    let home = filters.plain(part(from, "address")).split("@").last().otherwise("")
+    let own = k.reader.ours.contains(home)
+    let first = if own { "Authentication-Results: our-own-server; dmarc=pass header.from={home}\r\n" } else { "" }
+    let m = tasks.alone(fn() = mail_engine.Message.read(if own { "our-own-server" } else { k.reader.provider }, first + raw.slice(0, head), part(from, "name"), part(j, "subject"), body)) catch why { return Read { card: Option.Some(json.write(card(j, "unchecked", "engine", false, "", 0, ""), 0)), trouble: Option.None, code: Option.None, until: Option.None, search: search, kin: kin, website: "" } }
     let until = at.plus((if m.minutes() > 0 and m.minutes() < 1440 { m.minutes() } else { 60 }) * time.MINUTE)
     let offered = m.code() != "" and until.ns > time.now().ns
     let website = senders.website(part(j, "home"), m.trust(), m.site())

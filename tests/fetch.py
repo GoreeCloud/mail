@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
     def start_reader(port=0): reader[0] = subprocess.Popen([READER, f'127.0.0.1:{port}'], stdout=subprocess.PIPE, text=True); return int(reader[0].stdout.readline().rsplit(':', 1)[1])
     reader_port = start_reader(); base = mail_service.settings(t, pg, p.issuer, trust_file=str(certs/'root.pem')); base |= {'pictures': {'off': True}, 'reader': {'port': reader_port}, 'fetch': {'every': 300, 'inside': True, 'trust_file': str(own/'trusted.pem'), 'providers': {HOST: 'mx.kiln.example'}}}
     def settings(name, **more): s = json.loads(json.dumps(base)); s['fetch'].update(more); s['fetch'] = {k: v for k, v in s['fetch'].items() if v is not None}; (t/f'{name}.json').write_text(json.dumps(s)); return t/f'{name}.json'
-    S = settings('s'); r = run(program, 'upgrade', S); ok(r.stdout == b'5 steps done\n', 'the tables are made', r.stderr); m = Mail(program, S)
+    S = settings('s'); r = run(program, 'upgrade', S); ok(r.stdout == b'6 steps done\n', 'the tables are made', r.stderr); m = Mail(program, S)
     def sign_in(who): b = Browser(m.port); p.who = {'sub': f'id-of-{who}', 'name': who.title(), 'email': f'{who}@reed.example', 'email_verified': True, 'roles': ['mailUser']}; b.go(p.enter(b.go('/in?to=/').to)); return b
     a, b = sign_in('ada'), sign_in('bob'); logs = []; count = [0]
     def account(port, who=None, word='first word'): count[0] += 1; r = (who or a).go('/api/accounts', 'POST', {'address': f'box{count[0]}@kiln.example', 'host': HOST, 'port': port, 'login': 'ada@kiln.example', 'password': word}); assert r.status == 201, r.text; return r.j['id']

@@ -85,6 +85,14 @@ jobs:
       - run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443 && python3 tests/pictures.py codi reader/target/release/mail-reader
         env:
           MAIL_SERVICE: ${{ runner.temp }}/mail-service
+      # Mail on the own server, with the real mail engine. Its file is fixed by its checksum.
+      - run: |
+          curl -sSfL -o "$RUNNER_TEMP/engine.tar.gz" https://github.com/stalwartlabs/stalwart/releases/download/v1.4.0/stalwart-x86_64-unknown-linux-gnu.tar.gz
+          echo "e58c4731a9825bb2e0d0a63108c055cc809d8130558592602ff8068750027f52  $RUNNER_TEMP/engine.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/engine" && tar xzf "$RUNNER_TEMP/engine.tar.gz" -C "$RUNNER_TEMP/engine" && chmod 755 "$RUNNER_TEMP/engine/stalwart"
+          python3 tests/own_server.py codi reader/target/release/mail-reader "$RUNNER_TEMP/engine/stalwart"
+        env:
+          MAIL_SERVICE: ${{ runner.temp }}/mail-service
       - run: python3 -m venv "$RUNNER_TEMP/browser" && "$RUNNER_TEMP/browser/bin/pip" install --quiet playwright==1.63.0 && "$RUNNER_TEMP/browser/bin/playwright" install --with-deps chromium
       - run: '"$RUNNER_TEMP/browser/bin/python" tests/web.py codi reader/target/release/mail-reader'
         env:

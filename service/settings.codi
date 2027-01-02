@@ -7,6 +7,7 @@ use std.sealing
 use std.signatures
 use fetch
 use mailbox
+use own
 use pictures
 use servers
 
@@ -65,7 +66,7 @@ pub fn Settings.identity(s: Settings) -> openid.Website! uses fs.read {
 }
 
 // The program that reads messages. Only this computer or a private network may lie in between.
-pub fn Settings.reader(s: Settings, provider: Text) -> mailbox.Reader! = mailbox.Reader { host: (try s.maybe("reader.host")).otherwise("127.0.0.1"), port: try s.number("reader.port", 8081), provider: provider }
+pub fn Settings.reader(s: Settings, provider: Text) -> mailbox.Reader! = mailbox.Reader { host: (try s.maybe("reader.host")).otherwise("127.0.0.1"), port: try s.number("reader.port", 8081), provider: provider, ours: [] }
 // How mail is fetched. `once` is for one look at everything, and then the end.
 pub fn Settings.fetching(s: Settings, once: Bool) -> fetch.How! uses fs.read {
     let every = try s.number("fetch.every", 300)
@@ -79,7 +80,32 @@ pub fn Settings.fetching(s: Settings, once: Bool) -> fetch.How! uses fs.read {
     match s.at("pictures.websites") { Some(v) => match v { Object(l) => for f in l { websites.set(f.name, match f.value { Text(t) => if t.starts_with("https://") and t.split("/").len > 3 { t } else { fail "a website in `pictures.websites` has to look like https://www.example.com/" }, _ => { fail "the setting `pictures.websites` needs a text for each domain" } }) }, _ => { fail "the setting `pictures.websites` has to be a list of domains" } }, None => {} }
     let inside = try s.yes("fetch.inside")
     let paint = pictures.How { on: not (try s.yes("pictures.off")), websites: websites, trust: trust, inside: inside, reader: try s.reader("") }
-    return fetch.How { pictures: paint, every: every, at_once: if once { 1 } else { at_once }, inside: inside, trust: trust, reader_host: (try s.maybe("reader.host")).otherwise("127.0.0.1"), reader_port: try s.number("reader.port", 8081), providers: names, once: once }
+    return fetch.How { own: try s.own(), pictures: paint, every: every, at_once: if once { 1 } else { at_once }, inside: inside, trust: trust, reader_host: (try s.maybe("reader.host")).otherwise("127.0.0.1"), reader_port: try s.number("reader.port", 8081), providers: names, once: once }
+}
+
+// Mail on our own server, if there is any.
+pub fn Settings.own(s: Settings) -> Option[own.Own]! uses fs.read {
+    if not s.at("own").is_some() { return Option.None }
+    let trust = match try s.maybe("own.trust_file") { Some(path) => Option.Some((try files.read_target(path, 100000)).data), None => Option.None }
+    let o = own.Own { url: try s.place("own.url"), host: try s.text("own.host"), port: try s.number("own.port", 993), name: try s.text("own.name"), private: try s.text("own.private"), apps: try s.text("own.apps"), public: (try s.maybe("own.public")).otherwise(""), word: try s.kept("own.password_file"), trust: trust }
+    for d in o.domains() { if not own.is_domain(d) { fail "the addresses in `own` need domains in small letters, such as mail.example.com" } }
+    if Set.of(o.domains()).len != o.domains().len { fail "the domains in `own` have to differ from each other" }
+    return Option.Some(o)
+}
+// Passwords go there, so without encryption it has to be this computer.
+fn Settings.place(s: Settings, name: Text) -> Text! {
+    let u = try s.text(name)
+    if u.ends_with("/") or not (u.starts_with("https://") or u.starts_with("http://127.0.0.1:") or u.starts_with("http://localhost:")) { fail "the setting `{name}` has to look like https://mx.example, or http://127.0.0.1:8080 on this computer" }
+    return u
+}
+// Only for setting up the engine.
+pub fn Settings.plan(s: Settings) -> own.Plan! uses fs.read, secrets {
+    let login = expose(try s.kept("own.recovery_file")).split(":")
+    if login.len != 2 { fail "the file of `own.recovery_file` has to hold a name, a colon and a password" }
+    return own.Plan {
+        url: try s.place("own.recovery_url"), login: login[0], word: secret(login[1]), certificate: (try files.read_target(try s.text("own.certificate_file"), 100000)).data, key: try s.kept("own.certificate_key_file"),
+        reading: try s.text("own.listen.reading"), writing: try s.text("own.listen.writing"), managing: try s.text("own.listen.managing"), arriving: (try s.maybe("own.listen.arriving")).otherwise("")
+    }
 }
 
 // Mail servers that can't be found by the name of an address.
